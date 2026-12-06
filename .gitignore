@@ -1,0 +1,8 @@
+data/
+le/
+certs/
+__pycache__/
+static/stations.json
+# solo per l'installazione sulla board
+server.py
+acme_duckdns.py

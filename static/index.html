@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Metano Aperto</title>
+<meta name="description" content="Distributori di metano aperti adesso, vicino a te.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111418" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Metano">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map" aria-label="Mappa dei distributori"></div>
+
+<!-- barra superiore: ricerca + filtro -->
+<div id="top">
+  <form id="searchForm" class="search" role="search" autocomplete="off">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Cerca un luogo" aria-label="Cerca un luogo" enterkeyhint="search">
+    <button type="button" id="clearQ" class="icon-btn" aria-label="Cancella" hidden>
+      <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <button type="button" id="infoBtn" class="icon-btn" aria-label="Come funziona">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+  </form>
+  <ul id="suggestions" role="listbox" hidden></ul>
+  <div class="seg" role="radiogroup" aria-label="Filtro">
+    <button role="radio" data-mode="open" aria-checked="true">Aperti ora</button>
+    <button role="radio" data-mode="all" aria-checked="false">Tutti</button>
+  </div>
+</div>
+
+<!-- pannello inferiore -->
+<section id="sheet" aria-label="Distributori">
+  <button id="locate" class="fab" aria-label="La mia posizione">
+    <svg viewBox="0 0 24 24"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/><circle class="dot" cx="12" cy="12" r="2.6"/></svg>
+  </button>
+  <div id="grab"><div class="handle"></div></div>
+  <div id="sheetBody">
+    <div id="listView">
+      <div class="list-head">
+        <h2 id="listTitle">Distributori di metano</h2>
+        <div class="sub-row">
+          <p id="listSub"></p>
+          <div class="sort" role="radiogroup" aria-label="Ordina">
+            <button role="radio" data-sort="dist" aria-checked="true">Vicini</button>
+            <button role="radio" data-sort="price" aria-checked="false">Economici</button>
+          </div>
+        </div>
+      </div>
+      <ol id="cards"></ol>
+    </div>
+    <div id="detailView" hidden></div>
+  </div>
+</section>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<dialog id="info">
+  <div class="dlg">
+    <h2>Come funziona</h2>
+    <p>La mappa mostra i distributori che vendono metano secondo l'elenco ufficiale del Ministero (MIMIT, Osservaprezzi Carburanti) e calcola sul momento se sono aperti.</p>
+    <ul class="legend">
+      <li><span class="lg open"></span><b>Aperto ora</b> secondo gli orari disponibili</li>
+      <li><span class="lg soon"></span><b>Chiude a breve</b> (entro 45 minuti)</li>
+      <li><span class="lg unknown"></span><b>Orario non comunicato</b> dal gestore: chiama prima di andare</li>
+      <li><span class="lg closed"></span><b>Chiuso</b> adesso</li>
+      <li><span class="lg warn"></span><b>Dato da verificare</b>: prezzo fermo da oltre 30 giorni o fonti in disaccordo</li>
+    </ul>
+    <h3>Da sapere</h3>
+    <p>Gli orari pubblicati sono quelli <b>dell'impianto</b>: in alcuni distributori l'erogazione del metano ha orari più ridotti. Se esistono orari specifici del metano su OpenStreetMap, hanno la precedenza.</p>
+    <p>Il prezzo comunicato di recente è il segnale più affidabile che il metano venga erogato: i gestori devono comunicarlo a ogni variazione.</p>
+    <h3>Installa come app</h3>
+    <p>Dal browser scegli <b>Aggiungi a schermata Home</b>. L'app ricorda gli ultimi dati scaricati e funziona anche fuori casa.</p>
+    <p class="muted" id="dataInfo"></p>
+    <form method="dialog"><button class="btn primary wide">Ho capito</button></form>
+  </div>
+</dialog>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
