@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 400">
+  <rect width="1240" height="400" fill="#ffffff"/>
+  <g transform="translate(40 44) scale(.61)">
+  <defs>
+    <linearGradient id="mo-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#123459"/><stop offset="1" stop-color="#071629"/></linearGradient>
+    <linearGradient id="mo-fl" x1="0.5" y1="0" x2="0.5" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset=".55" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>
+    <linearGradient id="mo-arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="1" stop-color="#16a34a"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#mo-bg)"/>
+  <circle cx="256" cy="256" r="164" fill="none" stroke="#ffffff" stroke-opacity=".13" stroke-width="30"/>
+  <path d="M256 92A164 164 0 0 1 398 338" fill="none" stroke="url(#mo-arc)" stroke-width="30" stroke-linecap="round"/>
+  <circle cx="398" cy="338" r="25" fill="#ffffff"/>
+  <g transform="translate(256 262) scale(.86) translate(-256 -265)">
+    <path d="M256 140C290 196 344 230 344 298C344 348 305 386 256 386C207 386 168 348 168 298C168 260 190 233 211 216C213 248 227 266 245 273C236 228 238 180 256 140Z" fill="url(#mo-fl)"/>
+    <path d="M256 268C272 293 296 306 296 333C296 356 278 372 256 372C234 372 216 356 216 333C216 307 240 294 256 268Z" fill="#ecfeff"/>
+  </g>
+</g>
+  <text x="400" y="232" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="150" font-weight="800" letter-spacing="-4" fill="#0f2a4a">Meta<tspan fill="#16a34a">now</tspan></text>
+  <text x="406" y="300" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="44" font-weight="500" fill="#5b6470">Il metano aperto, adesso.</text>
+</svg>

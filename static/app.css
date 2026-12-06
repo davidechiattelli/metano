@@ -166,3 +166,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   #toast { top: auto; bottom: 30px; }
   .maplibregl-ctrl-bottom-left { bottom: 0; left: 400px; }
 }
+
+.brand{display:flex;align-items:center;gap:12px;margin:0 0 14px}
+.brand img{border-radius:12px;flex:none}
+.brand b{display:block;font-size:24px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+.brand b span{color:var(--open)}
+.brand small{display:block;color:var(--fg2);font-size:14px}

@@ -1,5 +1,5 @@
 "use strict";
-/* Metano Aperto: mappa dei distributori di metano aperti adesso.
+/* Metanow: mappa dei distributori di metano aperti adesso.
    Dati: stations.json (MIMIT Osservaprezzi + OpenStreetMap), stato calcolato qui in ora italiana. */
 
 const DAY = ["", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica", "Festivi"];
@@ -581,7 +581,7 @@ function toast(msg, ms = 3500) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
-$("#infoBtn").onclick = () => $("#info").showModal();
+$("#infoBtn").onclick = () => { const d = $("#info"); d.showModal(); d.scrollTop = 0; d.querySelector(".dlg").scrollTop = 0; };
 $("#info").addEventListener("click", e => { if (e.target === $("#info")) $("#info").close(); });
 
 function recompute() {

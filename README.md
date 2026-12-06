@@ -1,4 +1,4 @@
-# Metano Aperto
+# Metanow
 
 Mappa dei distributori di metano (CNG) in Italia aperti in questo momento, con orari e prezzo.
 
