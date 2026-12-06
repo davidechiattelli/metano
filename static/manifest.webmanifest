@@ -1,7 +1,7 @@
 {
-  "name": "Metanow · metano aperto adesso",
+  "name": "Metanow",
   "short_name": "Metanow",
-  "description": "Distributori di metano aperti adesso, vicino a te.",
+  "description": "Aperto davvero, vicino a te. Distributori di metano aperti adesso, con orari e prezzi.",
   "lang": "it",
   "start_url": "./",
   "scope": "./",

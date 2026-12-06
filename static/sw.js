@@ -1,6 +1,6 @@
 /* Service worker: l'app si apre anche senza raggiungere la board (es. fuori casa senza VPN),
    usando gli ultimi dati scaricati. Mappe e ricerca restano servizi esterni. */
-const VERSION = "metano-v12";
+const VERSION = "metano-v13";
 const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "vendor/maplibre-gl.js", "vendor/maplibre-gl.css",
   "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png"];
 
