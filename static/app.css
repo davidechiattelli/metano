@@ -25,10 +25,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
   font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-#map { position: fixed; inset: 0; background: var(--bg2); }
+#map { position: fixed; inset: 0; background: #f2f3f0; }
+@media (prefers-color-scheme: dark) { #map { background: #0c0c0c; } }
 .maplibregl-ctrl-bottom-left { bottom: calc(var(--peek) + 4px); }
 .maplibregl-ctrl-attrib { font-size: 11px; }
-@media (prefers-color-scheme: dark) { .maplibregl-ctrl-attrib { background: #22262d; color: #9aa3ad; } .maplibregl-ctrl-attrib a { color: #9aa3ad; } .maplibregl-ctrl-attrib-button { filter: invert(1); } }
+@media (prefers-color-scheme: dark) { .maplibregl-ctrl.maplibregl-ctrl-attrib { background: #22262d; color: #9aa3ad; } .maplibregl-ctrl-attrib a { color: #9aa3ad; } .maplibregl-ctrl-attrib-button { filter: invert(1); } }
 
 /* ---------- barra superiore ---------- */
 #top { position: fixed; z-index: 1000; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 10px) 12px 0;

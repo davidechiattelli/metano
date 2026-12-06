@@ -13,6 +13,11 @@ const state = {
   data: null, byId: new Map(), mode: localStorage.getItem("mode") || "open", sort: "dist",
   me: null, meAcc: null, watchId: null, centeredOnMe: false, selected: null, snap: "peek",
 };
+// dati richiesti subito, in parallelo all'avvio della mappa (che tiene occupato il processore)
+let early = {
+  net: fetch("stations.json", { cache: "no-cache" }),
+  cached: "caches" in window ? caches.match("stations.json", { ignoreSearch: true }).catch(() => null) : Promise.resolve(null),
+};
 
 /* ============================== ora italiana e festivi ============================== */
 function romeNow(date = new Date()) {
@@ -169,23 +174,39 @@ async function italianStyle(name) {
     const tf = l.layout && l.layout["text-field"];
     if (tf && JSON.stringify(tf).includes("name")) l.layout["text-field"] = ["coalesce", ["get", "name:it"], ["get", "name"]];
   }
+  try { localStorage.setItem("style-" + name, JSON.stringify(st)); } catch {}
   return (styleCache[name] = st);
 }
+/* stile salvato dall'ultima visita: la mappa si disegna una volta sola, subito con le etichette in italiano */
+function savedStyle(name) { try { return JSON.parse(localStorage.getItem("style-" + name)); } catch { return null; } }
+const blankStyle = () => ({ version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  layers: [{ id: "bg", type: "background", paint: { "background-color": darkMQ.matches ? "#0c0c0c" : "#f2f3f0" } }] });
 const styleName = () => darkMQ.matches ? "dark" : "positron";
 const savedView = JSON.parse(localStorage.getItem("view2") || "null");
 const map = new maplibregl.Map({
-  container: "map", style: `https://tiles.openfreemap.org/styles/${styleName()}`,
+  container: "map", style: savedStyle(styleName()) || blankStyle(),
   center: savedView ? [savedView.lng, savedView.lat] : [12.5, 41.9], zoom: savedView ? savedView.z : 4.6,
   minZoom: 4, maxZoom: 18, maxBounds: [[2, 33], [23, 50]], attributionControl: false,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 0,
 });
 map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: ATTR }), "bottom-left");
-// crediti chiusi all'avvio (resta il pulsante "i")
-map.once("load", () => document.querySelectorAll(".maplibregl-ctrl-attrib.maplibregl-compact-show").forEach(e => e.classList.remove("maplibregl-compact-show")));
+// crediti chiusi (resta il pulsante "i"): MapLibre li riapre da solo a ogni ridimensionamento, li apre solo il tocco
+{
+  const at = document.querySelector(".maplibregl-ctrl-attrib");
+  let userTap = 0;
+  at.addEventListener("click", () => { userTap = Date.now(); }, true);
+  const close = () => { if (Date.now() - userTap > 600 && at.classList.contains("maplibregl-compact-show")) at.classList.remove("maplibregl-compact-show"); };
+  new MutationObserver(close).observe(at, { attributes: true, attributeFilter: ["class"] }); close();
+}
 if (!savedView) map.fitBounds([[6.6, 36.6], [18.5, 47.1]], { padding: { top: 120, bottom: PEEK + 10, left: 10, right: 10 }, animate: false });
-italianStyle(styleName()).then(st => map.setStyle(st, { diff: false })).catch(() => {});
-darkMQ.addEventListener("change", () => italianStyle(styleName()).then(st => map.setStyle(st, { diff: false })).catch(() => {}));
+if (savedStyle(styleName())) italianStyle(styleName()).catch(() => {});   // aggiorna la copia per la prossima volta
+else italianStyle(styleName()).then(st => map.setStyle(st, { diff: false })).catch(() => {});
+darkMQ.addEventListener("change", () => {
+  const cached = savedStyle(styleName());
+  if (cached) map.setStyle(cached, { diff: false });
+  else italianStyle(styleName()).then(st => map.setStyle(st, { diff: false })).catch(() => {});
+});
 
 /* immagini "pillola" per le etichette del prezzo (adattabili al testo) */
 function pillImage(fill, stroke) {
@@ -248,6 +269,7 @@ function refreshMarkers() {
   if (src) src.setData(geojson());
 }
 
+map.on("movestart", e => { if (e.originalEvent) state.followMe = false; });
 map.on("moveend", () => {
   const c = map.getCenter();
   localStorage.setItem("view2", JSON.stringify({ lat: c.lat, lng: c.lng, z: map.getZoom() }));
@@ -274,7 +296,7 @@ function onPosition(p) {
   state.meAcc = p.coords.accuracy;
   if (map.getSource("me")) map.getSource("me").setData(meGeojson());
   $("#locate").classList.remove("busy"); $("#locate").classList.add("active");
-  if (first && !state.centeredOnMe && !state.selected && state.data) { fitNearby(); state.centeredOnMe = true; }
+  if (first && !state.centeredOnMe && !state.selected && state.data) { fitNearby(true); state.centeredOnMe = true; }
   if (!state.selected) renderList(); else renderDetail();
 }
 function onPositionError(err) {
@@ -303,16 +325,18 @@ function mapPadding(extra = 0) {
   return { top: 120 + extra, bottom: Math.min(covered, h - 360) + extra, left: 16 + extra, right: 16 + extra };
 }
 /* inquadra la mia posizione e i 3 distributori visibili più vicini (entro 40 km) */
-function fitNearby() {
+function fitNearby(instant) {
   const me = state.me;
+  state.followMe = true;
   const near = state.data.stations.filter(visible).map(s => [distKm(me.lat, me.lng, s.lat, s.lon), s])
     .sort((a, b) => a[0] - b[0]).slice(0, 3).filter(([d]) => d < 40);
-  if (!near.length) { centerOn(me, 11); return; }
+  if (!near.length) { if (instant) map.jumpTo({ center: [me.lng, me.lat], zoom: 11 }); else centerOn(me, 11); state.followMe = true; return; }
   const b = new maplibregl.LngLatBounds([me.lng, me.lat], [me.lng, me.lat]);
   for (const [, s] of near) b.extend([s.lon, s.lat]);
-  map.fitBounds(b, { padding: mapPadding(30), maxZoom: 14, duration: 700 });
+  map.fitBounds(b, { padding: mapPadding(30), maxZoom: 14, duration: instant ? 0 : 700 });
 }
 function centerOn(ll, zoom) {
+  state.followMe = false;
   // "offset" (non "padding"): in MapLibre il padding di flyTo resta memorizzato e falsa i fitBounds successivi
   const p = mapPadding();
   map.flyTo({ center: [ll.lng ?? ll.lon, ll.lat], zoom: zoom ?? map.getZoom(), offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2],
@@ -377,6 +401,7 @@ window.addEventListener("resize", () => setSnap(state.snap));
 
 /* ============================== elenco ============================== */
 function refPoint() {
+  if (state.me && state.followMe) return { p: state.me, me: true };
   const c = map.getCenter();
   if (state.me && (distKm(c.lat, c.lng, state.me.lat, state.me.lng) < 12 || map.getZoom() < 8)) return { p: state.me, me: true };
   return { p: c, me: false };
@@ -593,10 +618,22 @@ function recompute() {
 }
 
 async function load() {
+  const req = early || { net: fetch("stations.json", { cache: "no-cache" }), cached: Promise.resolve(null) };
+  early = null;
+  if (!state.data) {   // ultimi dati salvati: lista e mappa pronte subito, poi arrivano quelli nuovi
+    try { const hit = await req.cached; if (hit) applyData(await hit.json(), true); } catch {}
+  }
   try {
-    const r = await fetch("stations.json", { cache: "no-cache" });
+    const r = await req.net;
     if (!r.ok) throw new Error(r.status);
-    const data = await r.json();
+    applyData(await r.json(), false);
+  } catch (e) {
+    if (!state.data) $("#cards").innerHTML = `<li class="empty"><b>Dati non disponibili</b>Controlla la connessione e riprova.
+      <div style="margin-top:12px"><button class="btn primary small" onclick="load()">Riprova</button></div></li>`;
+  }
+}
+function applyData(data, fromCache) {
+  {
     const selId = state.selected && state.selected.id;
     state.data = data;
     state.byId = new Map(data.stations.map(s => [s.id, s]));
@@ -604,14 +641,11 @@ async function load() {
     const gen = new Date(data.generated);
     const when = gen.toLocaleString("it-IT", { timeZone: "Europe/Rome", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
     $("#dataInfo").textContent = `${data.count} distributori di metano. Dati aggiornati il ${when}.`;
-    if ((Date.now() - gen) / 3600000 > 20) toast(`Stai vedendo i dati salvati del ${when}.`, 5000);
+    if (!fromCache && (Date.now() - gen) / 3600000 > 20) toast(`Stai vedendo i dati salvati del ${when}.`, 5000);
     recompute();
-    if (state.me && !state.centeredOnMe && !location.hash.startsWith("#d")) { fitNearby(); state.centeredOnMe = true; }
+    if (state.me && !state.centeredOnMe && !location.hash.startsWith("#d")) { fitNearby(true); state.centeredOnMe = true; }
     const m = location.hash.match(/^#d(\d+)/);
     if (m && !state.selected && state.byId.has(+m[1])) { history.replaceState({ d: +m[1] }, "", location.hash); openDetail(+m[1], true); }
-  } catch (e) {
-    if (!state.data) $("#cards").innerHTML = `<li class="empty"><b>Dati non disponibili</b>Controlla la connessione e riprova.
-      <div style="margin-top:12px"><button class="btn primary small" onclick="load()">Riprova</button></div></li>`;
   }
 }
 
