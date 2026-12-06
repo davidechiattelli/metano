@@ -535,13 +535,44 @@ const IC = {
   nav: '<svg viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z"/></svg>',
   call: '<svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
 };
+/* navigatore per le indicazioni: Google Maps o Mappe di Apple, a scelta (ricordata se vuoi) */
+const NAV = {
+  google: { name: "Google Maps", url: s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=driving` },
+  apple: { name: "Mappe di Apple", url: s => `https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=d` },
+};
+const navPref = () => NAV[localStorage.getItem("navApp")] ? localStorage.getItem("navApp") : null;
+function setNavPref(v) {
+  if (v) localStorage.setItem("navApp", v); else localStorage.removeItem("navApp");
+  syncNavSetting();
+  if (state.selected) renderDetail();
+}
+function syncNavSetting() {
+  const p = navPref();
+  document.querySelectorAll("#navSetting button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.nav === (p || "ask"))));
+}
+function openNavPick() {
+  const s = state.selected; if (!s) return;
+  const d = $("#navPick");
+  // l'app predefinita (o quella tipica del telefono) in cima
+  const first = navPref() || (isIOS ? "apple" : "google");
+  const order = first === "apple" ? ["apple", "google"] : ["google", "apple"];
+  d.querySelector(".nav-opts").innerHTML = order.map(k => `<a class="btn wide${k === first ? " primary" : ""}" data-nav="${k}" href="${NAV[k].url(s)}" target="_blank" rel="noopener">${IC.nav} ${NAV[k].name}</a>`).join("");
+  $("#navRemember").checked = true;
+  d.showModal();
+}
+$("#navPick").addEventListener("click", e => {
+  const a = e.target.closest("a[data-nav]");
+  if (a) { if ($("#navRemember").checked) setNavPref(a.dataset.nav); $("#navPick").close(); return; }
+  if (e.target === $("#navPick")) $("#navPick").close();
+});
+document.querySelectorAll("#navSetting button").forEach(b => b.onclick = () => setNavPref(b.dataset.nav === "ask" ? null : b.dataset.nav));
+syncNavSetting();
+
 function renderDetail() {
   const s = state.selected; if (!s) return;
   const t = romeNow(), r = s._r, hol = isHoliday(t);
   const d = state.me ? distKm(state.me.lat, state.me.lng, s.lat, s.lon) : null;
   const age = priceAgeDays(s);
-  const nav = isIOS ? `https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=d`
-    : `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=driving`;
   const tel = s.phone ? s.phone.replace(/[^\d+]/g, "") : "";
   const late = d != null && r.st === "soon" && driveMin(d) > r.closesIn;
   let h = `<div class="dt-head"><button class="icon-btn back" data-close aria-label="Torna all'elenco">${IC.back}</button>
@@ -556,7 +587,11 @@ function renderDetail() {
   if (tags.length) h += `<div class="tags">${tags.map(x => `<span class="tag">${x}</span>`).join("")}</div>`;
   if (late) h += `<div class="alert">A ${fmtKm(d)} di distanza potresti non arrivare prima della chiusura.</div>`;
   for (const w of r.warns) h += `<div class="alert">${esc(w)}</div>`;
-  h += `<div class="actions${tel ? "" : " one"}"><a class="btn primary" href="${nav}" target="_blank" rel="noopener">${IC.nav} Indicazioni</a>${tel ? `<a class="btn" href="tel:${esc(tel)}">${IC.call} Chiama</a>` : ""}</div>`;
+  const pref = navPref();
+  const navBtn = pref ? `<a class="btn primary" href="${NAV[pref].url(s)}" target="_blank" rel="noopener">${IC.nav} Indicazioni</a>`
+    : `<button class="btn primary" data-nav-pick>${IC.nav} Indicazioni</button>`;
+  h += `<div class="actions${tel ? "" : " one"}">${navBtn}${tel ? `<a class="btn" href="tel:${esc(tel)}">${IC.call} Chiama</a>` : ""}</div>`;
+  if (pref) h += `<p class="nav-pref">Con ${NAV[pref].name} · <button class="link" data-nav-pick>Cambia</button></p>`;
   h += `<div class="sec"><h3>Orari</h3>`;
   if (r.src) {
     const todayKey = hol && r.src.week.days["8"] != null ? 8 : t.wd;
@@ -577,15 +612,18 @@ function renderDetail() {
     Fonte: MIMIT Osservaprezzi Carburanti (ID ${s.id})${s.osm ? ` · <a href="https://www.openstreetmap.org/${esc(s.osm)}" target="_blank" rel="noopener">OpenStreetMap</a>` : ""}</div>`;
   $("#detailView").innerHTML = h;
 }
-$("#detailView").addEventListener("click", e => { if (e.target.closest("[data-close]")) closeDetail(); });
+$("#detailView").addEventListener("click", e => {
+  if (e.target.closest("[data-close]")) closeDetail();
+  else if (e.target.closest("[data-nav-pick]")) openNavPick();
+});
 
 /* ============================== filtri ============================== */
 function setMode(m) {
   state.mode = m; localStorage.setItem("mode", m);
-  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === m)));
+  document.querySelectorAll("#top .seg button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === m)));
   if (state.data) { refreshMarkers(); renderList(); }
 }
-document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll("#top .seg button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
 document.querySelectorAll(".sort button").forEach(b => b.onclick = () => {
   state.sort = b.dataset.sort;
   document.querySelectorAll(".sort button").forEach(x => x.setAttribute("aria-checked", String(x === b)));
@@ -702,7 +740,7 @@ function applyData(data, fromCache) {
 }
 
 /* ============================== avvio ============================== */
-document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === state.mode)));
+document.querySelectorAll("#top .seg button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === state.mode)));
 requestAnimationFrame(() => setSnap("peek"));
 state.locating = "geolocation" in navigator && window.isSecureContext;
 locatingDone.t = setTimeout(locatingDone, 4000);

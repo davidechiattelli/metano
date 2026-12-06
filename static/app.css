@@ -192,3 +192,16 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   .skl, .sk i { animation: none; }
   .in { animation: none; }
 }
+
+/* ---- scelta del navigatore ---- */
+.nav-pref { margin: 2px 0 0; text-align: center; font-size: 13.5px; color: var(--fg2); }
+.link { background: none; border: 0; padding: 4px 2px; font: inherit; color: var(--primary); font-weight: 600; cursor: pointer; }
+.nav-opts { display: grid; gap: 10px; margin: 14px 0 12px; }
+.nav-opts .btn:not(.primary) { background: var(--bg2); color: var(--fg); }
+.check { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 6px 2px; cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--primary); margin: 0; }
+#navPick form { margin-top: 10px; }
+#navPick .btn.wide:not(.primary) { background: var(--bg2); color: var(--fg); }
+.seg-set { position: static; display: flex; margin: 8px 0 4px; box-shadow: none; background: var(--bg2); }
+.seg-set button { flex: 1 1 auto; font-size: 13px; padding: 8px 6px; white-space: nowrap; }
+@media (max-width: 350px) { .seg-set button { font-size: 12px; padding: 8px 3px; } }

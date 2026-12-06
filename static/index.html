@@ -78,10 +78,27 @@
     <h3>Da sapere</h3>
     <p>Gli orari pubblicati sono quelli <b>dell'impianto</b>: in alcuni distributori l'erogazione del metano ha orari più ridotti. Se esistono orari specifici del metano su OpenStreetMap, hanno la precedenza.</p>
     <p>Il prezzo comunicato di recente è il segnale più affidabile che il metano venga erogato: i gestori devono comunicarlo a ogni variazione.</p>
+    <h3>Indicazioni stradali</h3>
+    <p>Scegli con quale app aprire il percorso fino al distributore.</p>
+    <div class="seg seg-set" id="navSetting" role="radiogroup" aria-label="Navigatore">
+      <button type="button" role="radio" data-nav="ask" aria-checked="true">Chiedi</button>
+      <button type="button" role="radio" data-nav="google" aria-checked="false">Google Maps</button>
+      <button type="button" role="radio" data-nav="apple" aria-checked="false">Mappe Apple</button>
+    </div>
     <h3>Installa come app</h3>
     <p>Dal browser scegli <b>Aggiungi a schermata Home</b>. L'app ricorda gli ultimi dati scaricati e funziona anche fuori casa.</p>
     <p class="muted" id="dataInfo"></p>
     <form method="dialog"><button class="btn primary wide">Ho capito</button></form>
+  </div>
+</dialog>
+
+<dialog id="navPick">
+  <div class="dlg">
+    <h2>Apri le indicazioni con</h2>
+    <div class="nav-opts"></div>
+    <label class="check"><input type="checkbox" id="navRemember" checked> Usa sempre questa app</label>
+    <p class="muted">Puoi cambiarla quando vuoi da “Cambia”, sotto il pulsante Indicazioni.</p>
+    <form method="dialog"><button class="btn wide">Annulla</button></form>
   </div>
 </dialog>
 
