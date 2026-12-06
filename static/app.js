@@ -18,6 +18,7 @@ let early = {
   net: fetch("stations.json", { cache: "no-cache" }),
   cached: "caches" in window ? caches.match("stations.json", { ignoreSearch: true }).catch(() => null) : Promise.resolve(null),
 };
+early.net.catch(() => {});   // l'errore si gestisce in load(): qui solo per non segnalarlo due volte
 
 /* ============================== ora italiana e festivi ============================== */
 function romeNow(date = new Date()) {
@@ -246,11 +247,20 @@ function addStationLayers() {
     },
     paint: { "text-color": ["match", st, "unknown", "#3d444d", "#ffffff"] } });
   // la mia posizione
-  map.addLayer({ id: "me-acc", type: "circle", source: "me", paint: { "circle-color": "#1f5eff", "circle-opacity": .12,
+  map.addLayer({ id: "me-acc", type: "circle", source: "me", paint: { "circle-color": "#1f5eff", "circle-opacity": state.me ? .12 : 0,
     "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 0, 0, 20, ["/", ["get", "acc"], 0.075]] } });
-  map.addLayer({ id: "me-dot", type: "circle", source: "me", paint: { "circle-radius": 8, "circle-color": "#1f5eff", "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
+  map.addLayer({ id: "me-dot", type: "circle", source: "me", paint: { "circle-radius": 8, "circle-color": "#1f5eff", "circle-stroke-width": 3, "circle-stroke-color": "#fff",
+    "circle-opacity": state.me ? 1 : 0, "circle-stroke-opacity": state.me ? 1 : 0 } });
 }
 map.on("style.load", addStationLayers);
+let revealed = false, mapIdle = false;
+function tryReveal(force) {
+  if (revealed || !(force || (mapIdle && state.data))) return;
+  revealed = true; $("#map").classList.add("ready");
+}
+const onIdle = () => { if (map.getStyle().layers.length > 1) { mapIdle = true; map.off("idle", onIdle); tryReveal(); } };
+map.on("idle", onIdle);
+setTimeout(() => tryReveal(true), 6000);   // mai una mappa vuota troppo a lungo
 
 const visible = s => s === state.selected || state.mode === "all" || s._r.st === "open" || s._r.st === "soon";
 const ZK = { open: 4, soon: 3, unknown: 2, closed: 1 };
@@ -295,11 +305,31 @@ function onPosition(p) {
   state.me = { lat: p.coords.latitude, lng: p.coords.longitude };
   state.meAcc = p.coords.accuracy;
   if (map.getSource("me")) map.getSource("me").setData(meGeojson());
-  $("#locate").classList.remove("busy"); $("#locate").classList.add("active");
-  if (first && !state.centeredOnMe && !state.selected && state.data) { fitNearby(true); state.centeredOnMe = true; }
+  if (first && map.getLayer("me-dot")) {
+    map.setPaintProperty("me-acc", "circle-opacity", .12);
+    map.setPaintProperty("me-dot", "circle-opacity", 1); map.setPaintProperty("me-dot", "circle-stroke-opacity", 1);
+  }
+  stopSpin(); $("#locate").classList.add("active");
+  state.locating = false;
+  if (first && !state.centeredOnMe && !state.selected && state.data) { fitNearby(!revealed); state.centeredOnMe = true; }
   if (!state.selected) renderList(); else renderDetail();
 }
+/* l'icona smette di girare alla fine del giro, senza scatto all'indietro */
+function locatingDone() {
+  if (!state.locating) return;
+  state.locating = false; clearTimeout(locatingDone.t);
+  if (!state.selected) renderList();
+}
+function stopSpin() {
+  const b = $("#locate");
+  if (!b.classList.contains("busy") || b.dataset.stopping) return;
+  b.dataset.stopping = "1";
+  const done = () => { b.classList.remove("busy"); delete b.dataset.stopping; };
+  b.querySelector("svg").addEventListener("animationiteration", done, { once: true });
+  setTimeout(() => { if (b.dataset.stopping) done(); }, 1100);
+}
 function onPositionError(err) {
+  locatingDone();
   $("#locate").classList.remove("busy", "active");
   if (err.code === 1) toast("Posizione non consentita. Attivala nelle impostazioni del browser per vedere i distributori vicini a te.", 6000);
   else if (!state.me) toast("Non riesco a trovare la tua posizione. Cerca un luogo dalla barra in alto.", 5000);
@@ -333,7 +363,7 @@ function fitNearby(instant) {
   if (!near.length) { if (instant) map.jumpTo({ center: [me.lng, me.lat], zoom: 11 }); else centerOn(me, 11); state.followMe = true; return; }
   const b = new maplibregl.LngLatBounds([me.lng, me.lat], [me.lng, me.lat]);
   for (const [, s] of near) b.extend([s.lon, s.lat]);
-  map.fitBounds(b, { padding: mapPadding(30), maxZoom: 14, duration: instant ? 0 : 700 });
+  map.fitBounds(b, { padding: mapPadding(30), maxZoom: 14, duration: instant ? 0 : 700, essential: true });
 }
 function centerOn(ll, zoom) {
   state.followMe = false;
@@ -407,14 +437,32 @@ function refPoint() {
   return { p: c, me: false };
 }
 const isOpen = s => s._r.st === "open" || s._r.st === "soon";
+let lastListKey = null;
+/* la lista entra in dissolvenza solo quando cambia davvero (titolo diverso); gli aggiornamenti successivi restano fermi */
+function animateList(key) {
+  $("#cards").removeAttribute("aria-busy");
+  (window.__keys = window.__keys || []).push(key);
+  const now = performance.now();
+  if (key === lastListKey) {
+    // ridisegno subito dopo un cambio: le schede nuove proseguono l'animazione da dove era arrivata
+    const el = now - animateList.at;
+    if (el < 400) [...$("#cards").children].forEach((e, i) => { e.style.animationDelay = (Math.min(i + 1, 5) * 40 - el) + "ms"; e.classList.add("in"); });
+    return;
+  }
+  lastListKey = key; animateList.at = now;
+  const items = [$("#listTitle"), $("#listSub"), ...$("#cards").children];
+  items.forEach(e => e.classList.remove("in")); void $("#listView").offsetWidth;
+  items.forEach((e, i) => { e.style.animationDelay = i > 1 ? Math.min(i - 1, 5) * 40 + "ms" : ""; e.classList.add("in"); });
+}
 function renderList() {
-  if (!state.data) return;
+  if (!state.data || (state.locating && !state.me)) return;
   const el = $("#cards");
   if (!state.me && map.getZoom() < 8) {
     $("#listTitle").textContent = "Metano aperto adesso";
     $("#listSub").textContent = `${state.data.stations.filter(isOpen).length} distributori aperti in Italia`;
     el.innerHTML = `<li class="empty"><b>Dove sei?</b>Attiva la posizione o cerca un luogo per vedere i distributori più vicini.
       <div style="margin-top:12px"><button class="btn primary small" data-locate>Usa la mia posizione</button></div></li>`;
+    animateList("where");
     return;
   }
   const { p, me } = refPoint();
@@ -435,6 +483,7 @@ function renderList() {
   if (state.mode === "open" && nUnk) html += `<li class="empty" style="padding-top:14px">${nUnk === 1 ? "Un distributore" : nUnk + " distributori"} entro ${NEAR_KM} km ${nUnk === 1 ? "non ha" : "non hanno"} comunicato l'orario.
     <button class="btn small more" data-show-all>Mostra anche questi</button></li>`;
   el.innerHTML = html;
+  animateList($("#listTitle").textContent);
 }
 function cardHtml(s, d) {
   const r = s._r;
@@ -642,22 +691,26 @@ function applyData(data, fromCache) {
     const when = gen.toLocaleString("it-IT", { timeZone: "Europe/Rome", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
     $("#dataInfo").textContent = `${data.count} distributori di metano. Dati aggiornati il ${when}.`;
     if (!fromCache && (Date.now() - gen) / 3600000 > 20) toast(`Stai vedendo i dati salvati del ${when}.`, 5000);
+    const autoFit = state.me && !state.centeredOnMe && !location.hash.startsWith("#d");
+    if (autoFit) state.followMe = true;   // la lista parla subito di "vicino a te", senza passare da "in quest'area"
     recompute();
-    if (state.me && !state.centeredOnMe && !location.hash.startsWith("#d")) { fitNearby(true); state.centeredOnMe = true; }
+    if (autoFit) { fitNearby(!revealed); state.centeredOnMe = true; }
+    tryReveal();
     const m = location.hash.match(/^#d(\d+)/);
     if (m && !state.selected && state.byId.has(+m[1])) { history.replaceState({ d: +m[1] }, "", location.hash); openDetail(+m[1], true); }
   }
 }
 
 /* ============================== avvio ============================== */
-$("#cards").innerHTML = `<li class="empty">Caricamento distributori…</li>`;
 document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === state.mode)));
 requestAnimationFrame(() => setSnap("peek"));
+state.locating = "geolocation" in navigator && window.isSecureContext;
+locatingDone.t = setTimeout(locatingDone, 4000);
 load();
 (async () => {
   try {
     const p = navigator.permissions && await navigator.permissions.query({ name: "geolocation" });
-    if (!p || p.state !== "denied") startLocating(false);
+    if (!p || p.state !== "denied") startLocating(false); else locatingDone();
   } catch { startLocating(false); }
 })();
 setInterval(recompute, 30000);
