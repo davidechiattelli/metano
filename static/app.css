@@ -4,7 +4,7 @@
   --primary: #1f5eff; --primary-fg: #fff;
   --open: #12a150; --open-bg: #e3f6ea; --soon: #e08600; --soon-bg: #fff2dc;
   --closed: #8a929c; --closed-bg: #eef0f2; --unknown: #8a929c; --warn: #f08c00;
-  --self: #0e7c86; --self-bg: #def2f3;
+  --self: #1f3a9e; --self-bg: #e3e9fb;
   --danger: #d6453d;
   --shadow: 0 2px 10px rgba(16, 24, 40, .14), 0 1px 3px rgba(16, 24, 40, .08);
   --radius: 16px;
@@ -18,7 +18,7 @@
     --bg: #171a1f; --bg2: #22262d; --fg: #eef1f4; --fg2: #9aa3ad; --line: #2c313a;
     --primary: #5b8cff; --open: #2fc46c; --open-bg: #143523; --soon: #ffa629; --soon-bg: #3a2a10;
     --closed: #7d8590; --closed-bg: #262a31; --unknown: #7d8590;
-    --self: #3cc4cf; --self-bg: #0f3236;
+    --self: #8fa8ff; --self-bg: #18234d;
     --shadow: 0 2px 12px rgba(0, 0, 0, .5);
   }
 }
@@ -118,6 +118,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dt-status span { font-size: 14px; color: var(--fg); opacity: .85; }
 .dt-price { text-align: right; flex: none; color: var(--fg); }
 .dt-price b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.card .pr .pp { display: block; line-height: 1.25; }
+.card .pr i, .dt-price i { font-style: normal; font-size: 11px; color: var(--fg2); margin-right: 3px; }
+.dt-price.two b { display: block; font-size: 17px; line-height: 1.2; }
 .dt-price small { display: block; color: var(--fg2); font-size: 12px; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 4px; }

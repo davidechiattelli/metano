@@ -54,6 +54,15 @@ function describeDay(v) {
   if (v.length === 1 && v[0][0] === 0 && v[0][1] >= 1440) return "24 ore";
   return v.map(([a, b]) => `${hm(a)}–${hm(b)}`).join("  ·  ");
 }
+// prezzo valido adesso: se il distributore e' aperto solo in self-service vale il prezzo self
+function curPrice(s) {
+  if (s.prices && s._r && (s._r.st === "self" || s._r.unattended)) return s.prices.self.price;
+  return s.price ? s.price.price : null;
+}
+function priceHtml(s, unit) {
+  if (s.prices) return `<span class="pp"><i>Self</i> ${fmtPrice(s.prices.self.price)}</span><span class="pp"><i>Servito</i> ${fmtPrice(s.prices.serv.price)}</span>`;
+  return s.price ? fmtPrice(s.price.price) + unit : "";
+}
 function priceAgeDays(s) {
   if (!s.price || !s.price.at) return null;
   const at = s.price.at.endsWith("Z") ? new Date(s.price.at) : new Date(s.price.at + "+01:00");
@@ -187,7 +196,7 @@ function distKm(a, b, c, d) {
 const driveMin = km => km * 1.35 / 50 * 60 + 3;   // stima prudente: strade non rettilinee, 50 km/h medi
 
 /* ============================== mappa (MapLibre, disegno su GPU) ============================== */
-const COLORS = { open: "#12a150", soon: "#e08600", self: "#0e7c86", closed: "#8a929c", unknown: "#8a929c" };
+const COLORS = { open: "#12a150", soon: "#e08600", self: "#1f3a9e", closed: "#8a929c", unknown: "#8a929c" };
 const ATTR = 'Dati <a href="https://carburanti.mise.gov.it" target="_blank">MIMIT</a>';
 const darkMQ = matchMedia("(prefers-color-scheme: dark)");
 const styleCache = {};
@@ -293,7 +302,7 @@ function geojson() {
   return { type: "FeatureCollection", features: state.data.stations.filter(visible).map(s => ({
     type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] },
     properties: { id: s.id, st: s._r.st, w: s._r.warns.length ? 1 : 0, sel: s === state.selected ? 1 : 0,
-      z: s === state.selected ? 9 : ZK[s._r.st], label: s._r.st === "closed" ? "Chiuso" : s.price ? fmtPrice(s.price.price).slice(0, 4) : "?" },
+      z: s === state.selected ? 9 : ZK[s._r.st], label: s._r.st === "closed" ? "Chiuso" : s.price ? fmtPrice(curPrice(s)).slice(0, 4) : "?" },
   })) };
 }
 const meGeojson = () => ({ type: "FeatureCollection", features: state.me ? [{ type: "Feature",
@@ -500,7 +509,7 @@ function renderList() {
   if (state.sort === "price") {
     let r = rows.filter(([d, s]) => d <= NEAR_KM && s.price);
     if (r.length < 3) r = rows.filter(([d, s]) => d <= NEAR_KM * 2 && s.price);
-    rows = r.sort((a, b) => a[1].price.price - b[1].price.price || a[0] - b[0]);
+    rows = r.sort((a, b) => curPrice(a[1]) - curPrice(b[1]) || a[0] - b[0]);
   } else rows.sort((a, b) => a[0] - b[0]);
   rows = rows.slice(0, LIST_MAX);
   $("#listTitle").textContent = state.mode === "open" ? (me ? "Aperti ora vicino a te" : "Aperti ora in quest'area") : (me ? "Distributori vicino a te" : "Distributori in quest'area");
@@ -517,7 +526,7 @@ function cardHtml(s, d) {
   const late = r.st === "soon" && driveMin(d) > r.closesIn;
   return `<li class="card" data-id="${s.id}">
     <div class="t">${esc(stationTitle(s))}</div><div class="d">${fmtKm(d)}</div>
-    <div class="a">${esc(stationAddress(s))}</div><div class="pr">${s.price ? fmtPrice(s.price.price) + " €/kg" : ""}</div>
+    <div class="a">${esc(stationAddress(s))}</div><div class="pr">${priceHtml(s, " €/kg")}</div>
     <div class="s"><span class="pill ${r.st}">${esc(r.short)}</span>${late ? '<span class="flag">Potresti non arrivare in tempo</span>' : ""}${r.warns.length ? '<span class="flag">Da verificare</span>' : ""}${s.type === "Autostradale" ? '<span class="tag">Autostrada</span>' : ""}</div>
   </li>`;
 }
@@ -606,7 +615,7 @@ function renderDetail() {
     <h2>${esc(stationTitle(s))}</h2><button class="icon-btn" data-close aria-label="Chiudi">${IC.close}</button></div>
     <p class="dt-sub">${esc(stationAddress(s))}${s.prov ? ` (${esc(s.prov)})` : ""}${d != null ? " · " + fmtKm(d) : ""}</p>
     <div class="dt-status ${r.st}"><div><b>${esc(r.head)}</b><span>${esc(r.detail)}</span></div>
-      ${s.price ? `<div class="dt-price"><b>${fmtPrice(s.price.price)} €</b><small>al kg · ${fmtAge(age)}</small></div>` : ""}</div>`;
+      ${s.prices ? `<div class="dt-price two"><b><i>Self</i> ${fmtPrice(s.prices.self.price)} €</b><b><i>Servito</i> ${fmtPrice(s.prices.serv.price)} €</b><small>al kg · ${fmtAge(age)}</small></div>` : s.price ? `<div class="dt-price"><b>${fmtPrice(s.price.price)} €</b><small>al kg · ${fmtAge(age)}</small></div>` : ""}</div>`;
   const tags = [];
   if (s.type === "Autostradale") tags.push("Autostrada");
   if (s.only_cng) tags.push("Solo metano");

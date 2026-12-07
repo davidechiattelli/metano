@@ -519,15 +519,20 @@ def build(stations, extraction, registry, fm_extra=()):
     for sid, s in stations.items():
         reg = registry.get(sid, {})
         prices = reg.get("fuels") or []
-        # prezzo piu recente: registry (UTC, ISO "Z") se presente, altrimenti CSV
-        latest = None
+        # prezzo piu recente per modalita (self / servito): registry (UTC, ISO "Z"), altrimenti CSV
+        by_mode = {}
         for p in prices:
-            if p.get("at") and (latest is None or p["at"] > latest["at"]):
-                latest = {"price": p["price"], "self": p["self"], "at": p["at"]}
-        if latest is None:
+            k = "self" if p["self"] else "serv"
+            if p.get("price") and p.get("at") and (k not in by_mode or p["at"] > by_mode[k]["at"]):
+                by_mode[k] = {"price": p["price"], "self": p["self"], "at": p["at"]}
+        if not by_mode:
             for p in s["prices_csv"]:
-                if p["at"] and (latest is None or p["at"] > latest["at"]):
-                    latest = dict(p)
+                k = "self" if p["self"] else "serv"
+                if p["price"] and p["at"] and (k not in by_mode or p["at"] > by_mode[k]["at"]):
+                    by_mode[k] = dict(p)
+        # prezzo principale (ordinamento, etichetta in mappa): il piu basso disponibile
+        latest = min(by_mode.values(), key=lambda p: p["price"]) if by_mode else None
+        prices_both = {k: {"price": v["price"], "at": v["at"]} for k, v in by_mode.items()} if len(by_mode) == 2 else None
         self_cng = any(p["self"] for p in prices) or any(p["self"] for p in s["prices_csv"])
 
         sources = []
@@ -565,7 +570,7 @@ def build(stations, extraction, registry, fm_extra=()):
             "operator": s["operator"], "type": s["type"],
             "address": s["address"], "city": s["city"], "prov": s["prov"],
             "lat": s["lat"], "lon": s["lon"],
-            "price": latest, "selfCng": self_cng,
+            "price": latest, "prices": prices_both, "selfCng": self_cng,
             "phone": reg.get("phone") or (fms or {}).get("phone", ""),
             "only_cng": reg.get("fuel_names") in (["Metano"],),
             "hours": sources, "warnings": warnings,
