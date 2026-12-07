@@ -7,6 +7,8 @@ Fonti:
      prezzo del metano piu recente, telefono (cache per impianto, rinfrescata ogni N giorni)
   3. OpenStreetMap (Overpass): opening_hours, in particolare chiavi specifiche per il metano
      (es. opening_hours:fuel:cng) e fuel:cng=no come segnale di dismissione
+  4. Federmetano, mappa dei distributori self-service di metano: orari del self presidiato e non
+     presidiato (spesso h24); aggiunge anche gli impianti self che non compaiono nell'elenco MIMIT
 
 Output: data/stations.json, letto dal server e dalla pagina web.
 Uso: update.py [--registry-max-age-days 7] [--registry-limit N] [--skip-osm]
@@ -31,6 +33,8 @@ UA = "metano-map/1.0 (uso personale)"
 URL_ANAG = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
 URL_PREZZI = "https://www.mimit.gov.it/images/exportCSV/prezzo_alle_8.csv"
 URL_REG = "https://carburanti.mise.gov.it/ospzApi/registry/servicearea/{}"
+URL_FM_SELF = "https://www.federmetano.it/maps/export/geojson/48/"   # mappa "Distributori metano Self Service"
+FM_PAGE = "https://www.federmetano.it/distributori-metano/distributori-metano-self-service/"
 OVERPASS = ["https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
             "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
@@ -321,8 +325,196 @@ def match_osm(stations, osm):
             s["osm"] = dict(best, dist=round(bd))
 
 
+# ---------------------------------------------------------------- Federmetano self-service
+FM_DAYS = {"lun": "1", "mar": "2", "mer": "3", "gio": "4", "ven": "5", "sab": "6", "dom": "7"}
+
+
+def fm_ranges(s):
+    """'06:00 - 22:00' | '00:00-06:30/19:30-24:00' | '00:00 - 06:00 | 22:00 - 24:00' | 'H24' | 'Chiuso'"""
+    s = s.strip().lower()
+    if not s:
+        return None
+    if re.search(r"h\s?24|24\s?ore|24h", s):
+        return [[0, 1440]]
+    if "chius" in s:
+        return "closed"
+    iv = []
+    for m in re.finditer(r"(\d{1,2})[:.]?(\d{2})\s*[-–]\s*(\d{1,2})[:.]?(\d{2})", s):
+        h1, m1, h2, m2 = map(int, m.groups())
+        a, b = h1 * 60 + m1, h2 * 60 + m2
+        if b == 0:
+            b = 1440
+        if b > a:
+            iv.append([a, b])
+        elif b < a:
+            iv += [[a, 1440], [0, b]]
+    return iv or None
+
+
+def fm_days(label):
+    """etichetta del giorno -> chiavi 1..8 (8 = festivi)"""
+    l = label.lower()
+    if l.startswith("nei giorni"):
+        return []
+    if l.startswith("prefestiv"):
+        return ["6"]
+    if l.startswith("festiv"):
+        return ["7", "8"]
+    if l.startswith("ferial"):
+        inner = re.search(r"\((.*)\)", l)
+        if inner:
+            return [FM_DAYS[k] for k in FM_DAYS if k in inner.group(1)]
+        return ["1", "2", "3", "4", "5"]
+    names = re.findall(r"(lun|mar|mer|gio|ven|sab|dom)", l)
+    if "-" in l and len(names) >= 2:
+        a, b = int(FM_DAYS[names[0]]), int(FM_DAYS[names[1]])
+        out = [str(d) for d in range(a, b + 1)] if a <= b else [FM_DAYS[names[0]]]   # "domenica-lun. pasqua"
+    else:
+        out = [FM_DAYS[n] for n in names]
+    if "7" in out or "pasqua" in l:
+        out.append("8")
+    return out
+
+
+def fm_merge(iv):
+    out = []
+    for a, b in sorted(iv):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def fm_parse_popup(popup):
+    """-> (week con "days" = self presidiato + non presidiato e "unattended" = solo non presidiato, telefono, gestore, testo)"""
+    import html as _html
+    t = _html.unescape(re.sub(r"<br\s*/?>|</p>|<hr\s*/?>", "\n", popup or ""))
+    t = re.sub(r"<[^>]+>", "", t).replace("\xa0", " ")
+    lines = [l.strip() for l in t.splitlines() if l.strip()]
+    phone, operator, mode = "", "", "att"     # senza intestazione: orari del self
+    res = {"att": {}, "un": {}}
+    for i, l in enumerate(lines):
+        ll = l.lower()
+        if ll.startswith("telefono"):
+            phone = l.split(":", 1)[-1].strip().strip("-").strip()
+            continue
+        if "non self" in ll or "servito" in ll:
+            mode = None; continue                    # orari del servito: non sono del self
+        if "non presidiato" in ll:
+            mode = "un"; continue
+        if "presidiato" in ll or ll.startswith("orari") or ll.startswith("orario"):
+            mode = "att"; continue
+        m = re.match(r"^([^0-9:]{3,60}?)[\s:]*((?:\d|h\s?24|aperto|chius).*)$", ll)
+        if m and mode:
+            days = fm_days(m.group(1))
+            if days:
+                rng = fm_ranges(m.group(2))
+                for d in days:
+                    res[mode][d] = rng
+                continue
+        if i == 0 and not operator:
+            operator = l
+    days, un = {}, {}
+    for d in [str(i) for i in range(1, 9)]:
+        a, u = res["att"].get(d), res["un"].get(d)
+        ivs = [x for x in (a, u) if isinstance(x, list)]
+        if ivs:
+            days[d] = fm_merge([i for x in ivs for i in x])
+        elif "closed" in (a, u):
+            days[d] = "closed"
+        else:
+            days[d] = None
+        if isinstance(u, list):
+            un[d] = fm_merge(u)
+    week = {"days": days, "unattended": un} if any(v for v in days.values()) else None
+    return week, phone, operator, " · ".join(lines[1:])
+
+
+def refresh_federmetano(max_age_days):
+    path = os.path.join(DATA, "federmetano_self.json")
+    cache = load_json(path, {})
+    if cache.get("fetched", 0) > time.time() - max_age_days * 86400:
+        return cache
+    try:
+        gj = json.loads(http_get(URL_FM_SELF, timeout=60))
+        feats = [f for f in gj.get("features", []) if "CNG" in f["properties"].get("icon", "")]
+        if len(feats) < 10:
+            raise RuntimeError(f"solo {len(feats)} impianti")
+        cache = {"fetched": time.time(), "features": feats}
+        save_json(path, cache)
+        log(f"Federmetano self-service: {len(feats)} impianti con metano")
+    except Exception as e:
+        log("Federmetano non raggiungibile, uso la cache:", e)
+    return cache
+
+
+STOP_WORDS = {"strada", "statale", "provinciale", "regionale", "localita", "fraz", "frazione", "corso", "viale",
+              "piazza", "italia", "autostrada", "metano", "distributore", "self", "service", "stazione", "servizio"}
+
+
+def _addr_tokens(s, city=""):
+    s = (s or "").lower().replace("'", " ")
+    stop = STOP_WORDS | set(re.findall(r"[a-zà-ÿ]{4,}", (city or "").lower()))
+    words = set(re.findall(r"[a-zà-ÿ]{4,}", s)) - stop
+    nums = {n for n in re.findall(r"\d+", s) if len(n) >= 2}
+    return words, nums
+
+
+def _fm_match_score(d, fw, fn, sw, sn):
+    """stesso impianto? vicinissimo, oppure indirizzo compatibile (le coordinate Federmetano a volte sono spostate)"""
+    w, n = len(fw & sw), len(fn & sn)
+    if d < 300:
+        return 100
+    if d < 1500 and ((w >= 1 and n >= 1) or w >= 2):
+        return 60
+    if d < 6000 and ((w >= 2 and n >= 1) or (w >= 1 and n >= 2)):
+        return 40
+    return 0
+
+
+def _fm_city(name, address):
+    """citta e provincia di un impianto Federmetano: "... 26861 Fombio LO", "Beinasco (TO)", "Novara" """
+    for t in (address, name):
+        m = re.search(r"\d{5}\s*[-,]?\s*([A-Za-zÀ-ÿ' ]+?)\s*\(?\b([A-Z]{2})\b\)?\s*$", (t or "").strip())
+        if m:
+            return m.group(1).strip().upper(), m.group(2)
+    m = re.match(r"^([A-Za-zÀ-ÿ' ]+?)\s*(?:\(([A-Z]{2})\)|-|,|$)", (name or "").strip())
+    if m and not re.match(r"(?i)^(via|strada|corso|viale|piazza)\b", m.group(1)):
+        pm = re.search(r"\(([A-Z]{2})\)", (name or "") + " " + (address or ""))
+        return m.group(1).strip().upper(), m.group(2) or (pm.group(1) if pm else "")
+    return "", ""
+
+
+def apply_federmetano(stations, fm):
+    """orari self agli impianti MIMIT (per distanza o indirizzo), gli altri diventano impianti aggiunti"""
+    extra = []
+    for f in fm.get("features", []):
+        p = f["properties"]
+        lon, lat = f["geometry"]["coordinates"]
+        week, phone, operator, raw = fm_parse_popup(p.get("popup"))
+        best, score = None, 0
+        for s in stations.values():
+            d = haversine_m(lat, lon, s["lat"], s["lon"])
+            if d > 6000:
+                continue
+            fw, fn = _addr_tokens(p.get("address", "") + " " + p.get("name", ""), s["city"])
+            sw, sn = _addr_tokens(s["address"] + " " + s["name"], s["city"])
+            sc = _fm_match_score(d, fw, fn, sw, sn)
+            if sc and (sc > score or (sc == score and d < best[1])):
+                best, score = (s, d), sc
+        info = {"week": week, "raw": raw, "phone": phone, "operator": operator, "fm_id": p.get("id"),
+                "name": p.get("name", ""), "address": p.get("address", ""), "lat": lat, "lon": lon}
+        if best:
+            best[0]["fm_self"] = info
+        else:
+            extra.append(info)
+    log(f"Federmetano: {sum(1 for s in stations.values() if s.get('fm_self'))} abbinati, {len(extra)} aggiunti")
+    return extra
+
+
 # ---------------------------------------------------------------- build
-def build(stations, extraction, registry):
+def build(stations, extraction, registry, fm_extra=()):
     out = []
     for sid, s in stations.items():
         reg = registry.get(sid, {})
@@ -339,6 +531,11 @@ def build(stations, extraction, registry):
         self_cng = any(p["self"] for p in prices) or any(p["self"] for p in s["prices_csv"])
 
         sources = []
+        fms = s.get("fm_self")
+        if fms and fms["week"]:
+            sources.append({"src": "self", "label": "Federmetano (orari del metano self-service)", "raw": fms["raw"],
+                            "week": fms["week"]})
+            self_cng = True
         osm = s.get("osm")
         if osm:
             t = osm["tags"]
@@ -369,10 +566,24 @@ def build(stations, extraction, registry):
             "address": s["address"], "city": s["city"], "prov": s["prov"],
             "lat": s["lat"], "lon": s["lon"],
             "price": latest, "selfCng": self_cng,
-            "phone": reg.get("phone") or "",
+            "phone": reg.get("phone") or (fms or {}).get("phone", ""),
             "only_cng": reg.get("fuel_names") in (["Metano"],),
             "hours": sources, "warnings": warnings,
             "osm": osm["osm"] if osm else None,
+        })
+    for i, x in enumerate(fm_extra):
+        if not x["week"]:
+            continue
+        city, prov = _fm_city(x["name"], x["address"])
+        out.append({
+            "id": 9000000 + int(x["fm_id"] or i), "name": x["name"], "brand": x["operator"] or "Pompe Bianche",
+            "operator": x["operator"], "type": "Stradale", "address": x["address"] or x["name"],
+            "city": city or x["name"].upper(), "prov": prov,
+            "lat": x["lat"], "lon": x["lon"], "price": None, "selfCng": True, "phone": x["phone"],
+            "only_cng": False, "fm": True,
+            "hours": [{"src": "self", "label": "Federmetano (orari del metano self-service)", "raw": x["raw"], "week": x["week"]}],
+            "warnings": ["Non compare nell'elenco del Ministero: posizione e orari vengono dalla mappa self-service di Federmetano."],
+            "osm": None,
         })
     save_json(os.path.join(DATA, "stations.json"), {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -391,6 +602,7 @@ def main():
     ap.add_argument("--registry-limit", type=int, default=0)
     ap.add_argument("--osm-max-age-days", type=float, default=7)
     ap.add_argument("--skip-osm", action="store_true")
+    ap.add_argument("--fm-max-age-days", type=float, default=3)
     a = ap.parse_args()
     os.makedirs(DATA, exist_ok=True)
     stations, extraction = fetch_mimit_csv()
@@ -399,7 +611,8 @@ def main():
         match_osm(stations, refresh_osm(a.osm_max_age_days))
     else:
         match_osm(stations, load_json(os.path.join(DATA, "osm_cache.json"), {}))
-    build(stations, extraction, registry)
+    fm_extra = apply_federmetano(stations, refresh_federmetano(a.fm_max_age_days))
+    build(stations, extraction, registry, fm_extra)
 
 
 if __name__ == "__main__":

@@ -67,8 +67,31 @@ function nextOpening(week, t) {
   return "";
 }
 /* Stato di un impianto all'istante t.
-   st: open | soon | closed | unknown; head: frase principale; detail: frase secondaria; short: per l'elenco */
+   st: open | soon | self | closed | unknown; head: frase principale; detail: frase secondaria; short: per l'elenco
+   "self" = impianto con metano self-service ma senza orari del self: spesso attivo anche fuori orario, da verificare */
+const SRC_NAME = { mimit: "Ministero", osm: "OpenStreetMap", osm_cng: "OpenStreetMap (metano)", self: "Federmetano (self-service)" };
 function stationStatus(s, t) {
+  const r = baseStatus(s, t);
+  if (r.src && r.src.src === "self") {
+    if (r.st === "open" || r.st === "soon") {
+      const un = r.src.week.unattended && dayValue({ days: r.src.week.unattended }, t.wd, isHoliday(t));
+      const unNow = Array.isArray(un) && un.some(([a, b]) => t.min >= a && t.min < b);
+      r.head = r.head.replace(/^Aperto/, "Self-service aperto").replace(/^Chiude/, "Self-service: chiude");
+      r.short = "Self · " + r.short.charAt(0).toLowerCase() + r.short.slice(1);
+      if (unNow) r.detail += " · ora senza personale";
+      r.unattended = unNow;
+    }
+    return r;
+  }
+  if (s.selfCng && (r.st === "closed" || r.st === "unknown")) {
+    return { ...r, st: "self", head: "Metano self-service",
+      detail: r.st === "closed" ? "L'impianto risulta chiuso, ma il self-service del metano è spesso attivo anche fuori orario"
+        : "Orario del self-service non comunicato: spesso è attivo a ogni ora",
+      short: "Self-service · orario da verificare" };
+  }
+  return r;
+}
+function baseStatus(s, t) {
   const warns = [...(s.warnings || [])];
   const age = priceAgeDays(s);
   if (age !== null && age > STALE_DAYS)
@@ -78,9 +101,10 @@ function stationStatus(s, t) {
     const v = dayValue(h.week, t.wd, hol);
     return Array.isArray(v) ? v.some(([a, b]) => t.min >= a && t.min < b) : v === "closed" ? false : null;
   };
-  const verdicts = srcs.map(h => [h, openBy(h)]).filter(([, v]) => v !== null);
+  // il self-service ha orari propri (spesso h24): non va confrontato con l'orario dell'impianto
+  const verdicts = srcs.filter(h => h.src !== "self").map(h => [h, openBy(h)]).filter(([, v]) => v !== null);
   if (verdicts.length > 1 && verdicts.some(([, v]) => v !== verdicts[0][1]))
-    warns.push("Le fonti non concordano: " + verdicts.map(([h, v]) => `${h.src === "mimit" ? "Ministero" : "OpenStreetMap"} lo dà ${v ? "aperto" : "chiuso"}`).join(", ") + ".");
+    warns.push("Le fonti non concordano: " + verdicts.map(([h, v]) => `${SRC_NAME[h.src] || h.src} lo dà ${v ? "aperto" : "chiuso"}`).join(", ") + ".");
   const R = (st, head, detail, short, extra = {}) => ({ st, head, detail, short, warns, src, ...extra });
   if (!src) return R("unknown", "Orario non comunicato", "Il gestore non ha pubblicato gli orari", "Orario non comunicato");
   const today = dayValue(src.week, t.wd, hol);
@@ -163,7 +187,7 @@ function distKm(a, b, c, d) {
 const driveMin = km => km * 1.35 / 50 * 60 + 3;   // stima prudente: strade non rettilinee, 50 km/h medi
 
 /* ============================== mappa (MapLibre, disegno su GPU) ============================== */
-const COLORS = { open: "#12a150", soon: "#e08600", closed: "#8a929c", unknown: "#8a929c" };
+const COLORS = { open: "#12a150", soon: "#e08600", self: "#0e7c86", closed: "#8a929c", unknown: "#8a929c" };
 const ATTR = 'Dati <a href="https://carburanti.mise.gov.it" target="_blank">MIMIT</a>';
 const darkMQ = matchMedia("(prefers-color-scheme: dark)");
 const styleCache = {};
@@ -220,8 +244,8 @@ function pillImage(fill, stroke) {
 }
 function addStationLayers() {
   if (map.getSource("st")) return;
-  const pills = { open: [COLORS.open, "#fff"], soon: [COLORS.soon, "#fff"], closed: [COLORS.closed, "#fff"], unknown: ["#fff", COLORS.unknown],
-    "open-w": [COLORS.open, "#f08c00"], "soon-w": [COLORS.soon, "#f08c00"], "closed-w": [COLORS.closed, "#f08c00"], "unknown-w": ["#fff", "#f08c00"] };
+  const pills = { open: [COLORS.open, "#fff"], soon: [COLORS.soon, "#fff"], self: [COLORS.self, "#fff"], closed: [COLORS.closed, "#fff"], unknown: ["#fff", COLORS.unknown],
+    "open-w": [COLORS.open, "#f08c00"], "soon-w": [COLORS.soon, "#f08c00"], "self-w": [COLORS.self, "#f08c00"], "closed-w": [COLORS.closed, "#f08c00"], "unknown-w": ["#fff", "#f08c00"] };
   for (const [k, [f, st]] of Object.entries(pills)) if (!map.hasImage("pill-" + k)) { const p = pillImage(f, st); map.addImage("pill-" + k, p.img, p.opts); }
   map.addSource("st", { type: "geojson", data: geojson() });
   map.addSource("me", { type: "geojson", data: meGeojson() });
@@ -233,7 +257,7 @@ function addStationLayers() {
   map.addLayer({ id: "st-dot", type: "circle", source: "st", layout: { "circle-sort-key": ["get", "z"] },
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["match", st, "closed", 2.5, 3.5], 9, ["match", st, "closed", 4.5, "unknown", 5, 6.5], 11, ["match", st, "closed", 4.5, "unknown", 5, 6.5], 11.01, 3],
-      "circle-color": ["match", st, "unknown", "#ffffff", ["match", st, "open", COLORS.open, "soon", COLORS.soon, COLORS.closed]],
+      "circle-color": ["match", st, "unknown", "#ffffff", ["match", st, "open", COLORS.open, "soon", COLORS.soon, "self", COLORS.self, COLORS.closed]],
       "circle-stroke-color": ["case", ["==", ["get", "w"], 1], "#f08c00", ["match", st, "unknown", COLORS.unknown, "#ffffff"]],
       "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 9, ["match", st, "unknown", 2.5, 2], 11.01, 1.5],
       "circle-opacity": ["match", st, "closed", .85, 1], "circle-stroke-opacity": ["match", st, "closed", .85, 1],
@@ -262,8 +286,8 @@ const onIdle = () => { if (map.getStyle().layers.length > 1) { mapIdle = true; m
 map.on("idle", onIdle);
 setTimeout(() => tryReveal(true), 6000);   // mai una mappa vuota troppo a lungo
 
-const visible = s => s === state.selected || state.mode === "all" || s._r.st === "open" || s._r.st === "soon";
-const ZK = { open: 4, soon: 3, unknown: 2, closed: 1 };
+const visible = s => s === state.selected || state.mode === "all" || isAvail(s);
+const ZK = { open: 5, soon: 4, self: 3, unknown: 2, closed: 1 };
 function geojson() {
   if (!state.data) return { type: "FeatureCollection", features: [] };
   return { type: "FeatureCollection", features: state.data.stations.filter(visible).map(s => ({
@@ -437,6 +461,7 @@ function refPoint() {
   return { p: c, me: false };
 }
 const isOpen = s => s._r.st === "open" || s._r.st === "soon";
+const isAvail = s => isOpen(s) || s._r.st === "self";   // "Aperti ora" mostra anche i self-service da verificare
 let lastListKey = null;
 /* la lista entra in dissolvenza solo quando cambia davvero (titolo diverso); gli aggiornamenti successivi restano fermi */
 function animateList(key) {
@@ -459,7 +484,8 @@ function renderList() {
   const el = $("#cards");
   if (!state.me && map.getZoom() < 8) {
     $("#listTitle").textContent = "Metano aperto adesso";
-    $("#listSub").textContent = `${state.data.stations.filter(isOpen).length} distributori aperti in Italia`;
+    const nS = state.data.stations.filter(s => s._r.st === "self").length;
+    $("#listSub").textContent = `${state.data.stations.filter(isOpen).length} distributori aperti in Italia${nS ? ` + ${nS} self-service` : ""}`;
     el.innerHTML = `<li class="empty"><b>Dove sei?</b>Attiva la posizione o cerca un luogo per vedere i distributori più vicini.
       <div style="margin-top:12px"><button class="btn primary small" data-locate>Usa la mia posizione</button></div></li>`;
     animateList("where");
@@ -469,7 +495,8 @@ function renderList() {
   const all = state.data.stations.map(s => [distKm(p.lat, p.lng, s.lat, s.lon), s]);
   const near = all.filter(([d]) => d <= NEAR_KM);
   const nOpen = near.filter(([, s]) => isOpen(s)).length, nUnk = near.filter(([, s]) => s._r.st === "unknown").length;
-  let rows = all.filter(([, s]) => state.mode === "all" || isOpen(s));
+  const nSelf = near.filter(([, s]) => s._r.st === "self").length;
+  let rows = all.filter(([, s]) => state.mode === "all" || isAvail(s));
   if (state.sort === "price") {
     let r = rows.filter(([d, s]) => d <= NEAR_KM && s.price);
     if (r.length < 3) r = rows.filter(([d, s]) => d <= NEAR_KM * 2 && s.price);
@@ -477,7 +504,7 @@ function renderList() {
   } else rows.sort((a, b) => a[0] - b[0]);
   rows = rows.slice(0, LIST_MAX);
   $("#listTitle").textContent = state.mode === "open" ? (me ? "Aperti ora vicino a te" : "Aperti ora in quest'area") : (me ? "Distributori vicino a te" : "Distributori in quest'area");
-  $("#listSub").textContent = `${nOpen} ${nOpen === 1 ? "aperto" : "aperti"} entro ${NEAR_KM} km`;
+  $("#listSub").textContent = `${nOpen} ${nOpen === 1 ? "aperto" : "aperti"}${nSelf ? ` + ${nSelf} self-service` : ""} entro ${NEAR_KM} km`;
   let html = rows.map(([d, s]) => cardHtml(s, d)).join("");
   if (!rows.length) html = `<li class="empty"><b>Nessun distributore aperto qui vicino</b>Allarga la mappa o mostra anche quelli senza orario.</li>`;
   if (state.mode === "open" && nUnk) html += `<li class="empty" style="padding-top:14px">${nUnk === 1 ? "Un distributore" : nUnk + " distributori"} entro ${NEAR_KM} km ${nUnk === 1 ? "non ha" : "non hanno"} comunicato l'orario.
@@ -577,7 +604,7 @@ function renderDetail() {
   const late = d != null && r.st === "soon" && driveMin(d) > r.closesIn;
   let h = `<div class="dt-head"><button class="icon-btn back" data-close aria-label="Torna all'elenco">${IC.back}</button>
     <h2>${esc(stationTitle(s))}</h2><button class="icon-btn" data-close aria-label="Chiudi">${IC.close}</button></div>
-    <p class="dt-sub">${esc(stationAddress(s))} (${esc(s.prov)})${d != null ? " · " + fmtKm(d) : ""}</p>
+    <p class="dt-sub">${esc(stationAddress(s))}${s.prov ? ` (${esc(s.prov)})` : ""}${d != null ? " · " + fmtKm(d) : ""}</p>
     <div class="dt-status ${r.st}"><div><b>${esc(r.head)}</b><span>${esc(r.detail)}</span></div>
       ${s.price ? `<div class="dt-price"><b>${fmtPrice(s.price.price)} €</b><small>al kg · ${fmtAge(age)}</small></div>` : ""}</div>`;
   const tags = [];
@@ -597,19 +624,22 @@ function renderDetail() {
     const todayKey = hol && r.src.week.days["8"] != null ? 8 : t.wd;
     const keys = [1, 2, 3, 4, 5, 6, 7].concat(r.src.week.days["8"] != null ? [8] : []);
     h += `<table class="hours">${keys.map(k => `<tr class="${k === todayKey ? "today" : ""}"><td>${DAY[k]}</td><td>${esc(describeDay(r.src.week.days[String(k)]))}</td></tr>`).join("")}</table>`;
-    const note = r.src.src === "osm_cng" ? "Orari di erogazione del metano, da OpenStreetMap."
+    const note = r.src.src === "self" ? "Orari del metano self-service (con e senza personale), dalla mappa self-service di Federmetano."
+      : r.src.src === "osm_cng" ? "Orari di erogazione del metano, da OpenStreetMap."
       : r.src.src === "mimit" ? "Orari dell'impianto comunicati dal gestore al Ministero. L'erogazione del metano può avere orari più ridotti."
       : "Orari dell'impianto da OpenStreetMap. L'erogazione del metano può avere orari più ridotti.";
     h += `<p class="note">${note}${r.src.checked ? ` Verificati il ${esc(r.src.checked)}.` : ""}</p>`;
   } else {
     h += `<p class="note">Il gestore non ha comunicato gli orari${tel ? ": chiama prima di andare." : "."}</p>`;
   }
+  if (s.selfCng || (r.src && r.src.src === "self"))
+    h += `<p class="note"><b>Self-service del metano:</b> la prima volta serve il tutorial e l'abilitazione (<a href="https://www.iovadoametano.it" target="_blank" rel="noopener">iovadoametano.it</a>); si paga solo con carta o bancomat.</p>`;
   const others = s.hours.filter(x => x !== r.src && (x.raw || x.week));
   if (others.length) {
-    h += `<details class="src"><summary>Altre fonti di orario</summary>${others.map(o => `<p><b>${o.src === "mimit" ? "Ministero" : "OpenStreetMap"}:</b> ${esc(o.raw || [1, 2, 3, 4, 5, 6, 7].map(k => DAY[k].slice(0, 3) + " " + describeDay(o.week.days[String(k)])).join(", "))}</p>`).join("")}</details>`;
+    h += `<details class="src"><summary>Altre fonti di orario</summary>${others.map(o => `<p><b>${SRC_NAME[o.src] || o.src}:</b> ${esc(o.raw || [1, 2, 3, 4, 5, 6, 7].map(k => DAY[k].slice(0, 3) + " " + describeDay(o.week.days[String(k)])).join(", "))}</p>`).join("")}</details>`;
   }
   h += `</div><div class="foot">${s.name ? `Impianto «${esc(smartCase(s.name))}» · ` : ""}${esc(smartCase(stripLegal(s.operator)))}<br>
-    Fonte: MIMIT Osservaprezzi Carburanti (ID ${s.id})${s.osm ? ` · <a href="https://www.openstreetmap.org/${esc(s.osm)}" target="_blank" rel="noopener">OpenStreetMap</a>` : ""}</div>`;
+    Fonte: ${s.fm ? "Federmetano, mappa dei distributori self-service" : `MIMIT Osservaprezzi Carburanti (ID ${s.id})`}${s.osm ? ` · <a href="https://www.openstreetmap.org/${esc(s.osm)}" target="_blank" rel="noopener">OpenStreetMap</a>` : ""}</div>`;
   $("#detailView").innerHTML = h;
 }
 $("#detailView").addEventListener("click", e => {

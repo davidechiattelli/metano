@@ -4,6 +4,7 @@
   --primary: #1f5eff; --primary-fg: #fff;
   --open: #12a150; --open-bg: #e3f6ea; --soon: #e08600; --soon-bg: #fff2dc;
   --closed: #8a929c; --closed-bg: #eef0f2; --unknown: #8a929c; --warn: #f08c00;
+  --self: #0e7c86; --self-bg: #def2f3;
   --danger: #d6453d;
   --shadow: 0 2px 10px rgba(16, 24, 40, .14), 0 1px 3px rgba(16, 24, 40, .08);
   --radius: 16px;
@@ -17,6 +18,7 @@
     --bg: #171a1f; --bg2: #22262d; --fg: #eef1f4; --fg2: #9aa3ad; --line: #2c313a;
     --primary: #5b8cff; --open: #2fc46c; --open-bg: #143523; --soon: #ffa629; --soon-bg: #3a2a10;
     --closed: #7d8590; --closed-bg: #262a31; --unknown: #7d8590;
+    --self: #3cc4cf; --self-bg: #0f3236;
     --shadow: 0 2px 12px rgba(0, 0, 0, .5);
   }
 }
@@ -92,6 +94,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pill.open { color: var(--open); background: var(--open-bg); }
 .pill.soon { color: var(--soon); background: var(--soon-bg); }
 .pill.closed { color: var(--closed); background: var(--closed-bg); }
+.pill.self { color: var(--self); background: var(--self-bg); }
 .pill.unknown { color: var(--fg2); background: var(--bg2); }
 .pill.unknown::before { background: none; border: 2px solid currentColor; width: 5px; height: 5px; }
 .flag { font-size: 12.5px; color: var(--warn); font-weight: 600; }
@@ -109,6 +112,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dt-status.open { background: var(--open-bg); color: var(--open); }
 .dt-status.soon { background: var(--soon-bg); color: var(--soon); }
 .dt-status.closed { background: var(--closed-bg); color: var(--fg2); }
+.dt-status.self { background: var(--self-bg); color: var(--self); }
 .dt-status.unknown { background: var(--bg2); color: var(--fg2); }
 .dt-status b { display: block; font-size: 17px; }
 .dt-status span { font-size: 14px; color: var(--fg); opacity: .85; }
@@ -153,6 +157,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .legend li { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 14.5px; }
 .lg { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); flex: none; }
 .lg.open { background: var(--open); } .lg.soon { background: var(--soon); } .lg.closed { background: var(--closed); }
+.lg.self { background: var(--self); }
 .lg.unknown { background: #fff; border: 3px solid var(--unknown); box-shadow: none; }
 .lg.warn { background: var(--bg); box-shadow: none; outline: 2px solid var(--warn); }
 .dlg form { margin-top: 18px; }
