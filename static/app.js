@@ -208,11 +208,36 @@ async function italianStyle(name) {
     const tf = l.layout && l.layout["text-field"];
     if (tf && JSON.stringify(tf).includes("name")) l.layout["text-field"] = ["coalesce", ["get", "name:it"], ["get", "name"]];
   }
-  try { localStorage.setItem("style-" + name, JSON.stringify(st)); } catch {}
+  crispRoads(st, name === "dark");
+  try { localStorage.setItem("style2-" + name, JSON.stringify(st)); } catch {}
   return (styleCache[name] = st);
 }
+/* strade piu nitide: autostrade arancio, bordi piu marcati, secondarie con contorno, nomi piu scuri */
+function crispRoads(st, dark) {
+  const C = dark
+    ? { bg: null, mwCase: "#9a7433", mwIn: "#5c4721", mwSub: "#6e5628", majCase: "#4d535b", majIn: "#26292d", majSub: "#3a3e44", minor: "#232528", minCase: "#3b3f45", path: "#2e3135", text: "#bcc1c8" }
+    : { bg: "#eef0ec", mwCase: "#d29a3c", mwIn: "#ffd88a", mwSub: "#e3b867", majCase: "#a3a9b1", majIn: "#ffffff", majSub: "#b5bac1", minor: "#ffffff", minCase: "#c3c7cc", path: "#d5d8dc", text: "#3a3f45" };
+  const scale = (w, f) => typeof w === "number" ? w * f
+    : Array.isArray(w) && w[0] === "interpolate" ? w.map((v, i) => i > 3 && i % 2 === 1 && typeof v === "number" ? v * f : v) : w;
+  const paint = { highway_motorway_casing: C.mwCase, highway_motorway_bridge_casing: C.mwCase, tunnel_motorway_casing: C.majCase,
+    highway_motorway_inner: C.mwIn, highway_motorway_bridge_inner: C.mwIn, highway_motorway_subtle: C.mwSub,
+    highway_major_casing: C.majCase, highway_major_inner: C.majIn, highway_major_subtle: C.majSub, highway_minor: C.minor, highway_path: C.path };
+  const wider = new Set(["highway_major_casing", "highway_major_inner", "highway_motorway_casing", "highway_motorway_inner",
+    "highway_motorway_bridge_casing", "highway_motorway_bridge_inner", "highway_minor"]);
+  const out = [];
+  for (const l of st.layers) {
+    if (l.id === "background" && C.bg) l.paint["background-color"] = C.bg;
+    if (paint[l.id]) { l.paint["line-color"] = paint[l.id]; if (l.id === "highway_minor") l.paint["line-opacity"] = 1; }
+    if (wider.has(l.id)) l.paint["line-width"] = scale(l.paint["line-width"], 1.25);
+    if (l.id === "highway_minor") out.push({ ...l, id: "highway_minor_casing", paint: { "line-color": C.minCase, "line-width": scale(l.paint["line-width"], 1.6) } });
+    if (l.type === "symbol" && l.paint && "text-color" in l.paint) l.paint["text-color"] = C.text;
+    out.push(l);
+  }
+  st.layers = out;
+}
 /* stile salvato dall'ultima visita: la mappa si disegna una volta sola, subito con le etichette in italiano */
-function savedStyle(name) { try { return JSON.parse(localStorage.getItem("style-" + name)); } catch { return null; } }
+try { localStorage.removeItem("style-positron"); localStorage.removeItem("style-dark"); } catch {}
+function savedStyle(name) { try { return JSON.parse(localStorage.getItem("style2-" + name)); } catch { return null; } }
 const blankStyle = () => ({ version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   layers: [{ id: "bg", type: "background", paint: { "background-color": darkMQ.matches ? "#0c0c0c" : "#f2f3f0" } }] });
 const styleName = () => darkMQ.matches ? "dark" : "positron";
