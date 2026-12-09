@@ -208,7 +208,7 @@ async function italianStyle(name) {
     const tf = l.layout && l.layout["text-field"];
     if (tf && JSON.stringify(tf).includes("name")) l.layout["text-field"] = ["coalesce", ["get", "name:it"], ["get", "name"]];
   }
-  crispRoads(st, name === "dark");
+  if (name === "dark") crispRoads(st, true);   // chiaro: stile Bright cosi com e
   try { localStorage.setItem("style2-" + name, JSON.stringify(st)); } catch {}
   return (styleCache[name] = st);
 }
@@ -236,11 +236,11 @@ function crispRoads(st, dark) {
   st.layers = out;
 }
 /* stile salvato dall'ultima visita: la mappa si disegna una volta sola, subito con le etichette in italiano */
-try { localStorage.removeItem("style-positron"); localStorage.removeItem("style-dark"); } catch {}
+try { for (const k of ["style-positron", "style-dark", "style2-positron"]) localStorage.removeItem(k); } catch {}
 function savedStyle(name) { try { return JSON.parse(localStorage.getItem("style2-" + name)); } catch { return null; } }
 const blankStyle = () => ({ version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
-  layers: [{ id: "bg", type: "background", paint: { "background-color": darkMQ.matches ? "#0c0c0c" : "#f2f3f0" } }] });
-const styleName = () => darkMQ.matches ? "dark" : "positron";
+  layers: [{ id: "bg", type: "background", paint: { "background-color": darkMQ.matches ? "#0c0c0c" : "#f8f4f0" } }] });
+const styleName = () => darkMQ.matches ? "dark" : "bright";
 const savedView = JSON.parse(localStorage.getItem("view2") || "null");
 const map = new maplibregl.Map({
   container: "map", style: savedStyle(styleName()) || blankStyle(),
