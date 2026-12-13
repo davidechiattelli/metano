@@ -268,8 +268,9 @@ function placeField(id, label, ph) {
 function tripFormHtml() {
   const full = localStorage.getItem("tripFull") || "";
   return `<div class="dt-head"><button class="icon-btn back" data-trip-close aria-label="Torna all'elenco">${IC.back}</button>
-    <h2>Viaggio con soste metano</h2><button class="icon-btn" data-trip-close aria-label="Chiudi">${IC.close}</button></div>
+    <h2>Viaggio con soste metano <span class="beta">Beta</span></h2><button class="icon-btn" data-trip-close aria-label="Chiudi">${IC.close}</button></div>
     <p class="dt-sub">Ti dico dove fare il pieno lungo la strada, solo dove è aperto quando ci arrivi.</p>
+    <p class="beta-note">Funzione in prova: controlla le soste prima di partire e segnalaci se qualcosa non torna.</p>
     <form id="tripForm" class="tp-form" autocomplete="off">
       ${placeField("tpFrom", "Partenza", "La mia posizione")}
       ${placeField("tpTo", "Destinazione", "Dove vai?")}
