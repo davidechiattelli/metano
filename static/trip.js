@@ -151,7 +151,7 @@ async function realDetour(idx, c) {
   const r = await osrm([{ lat: a[0], lon: a[1] }, { lat: c.s.lat, lon: c.s.lon }, { lat: b[0], lon: b[1] }]);
   return { km: Math.max(0, r.distance / 1000 - (b[2] - a[2])), sec: Math.max(0, r.duration - (b[3] - a[3])) };
 }
-async function planTrip(from, to, rangeNow, rangeFull, progress) {
+async function planTrip(from, to, rangeNow, rangeFull, progress, departAt = Date.now()) {
   progress("Calcolo il percorso…");
   const route = await osrm([from, to], true);
   const idx = routeIndex(route);
@@ -166,7 +166,7 @@ async function planTrip(from, to, rangeNow, rangeFull, progress) {
     if (!n || n.off > CORRIDOR_KM) continue;
     cands.push({ s, km: n.km, sec: n.sec, off: n.off, est: n.off < 0.3 ? 0.6 : 2.6 * n.off + 1 });
   }
-  const start = Date.now(), stops = [], warnings = [];
+  const start = departAt, stops = [], warnings = [];   // orari d'arrivo e aperture calcolati dall'ora di partenza
   let pos = { km: 0, sec: 0 }, range = rangeNow, extraSec = 0, extraKm = 0;
   if (rangeNow < reserve) warnings.push(`Parti con meno della riserva consigliata (${Math.round(reserve)} km): la prima sosta è vicina.`);
   const rejected = new Set();
@@ -273,6 +273,8 @@ function tripFormHtml() {
     <form id="tripForm" class="tp-form" autocomplete="off">
       ${placeField("tpFrom", "Partenza", "La mia posizione")}
       ${placeField("tpTo", "Destinazione", "Dove vai?")}
+      <label class="tp-field"><span>Orario di partenza <small>(vuoto = adesso)</small></span>
+        <div class="tp-when"><input id="tpWhen" type="datetime-local"><button type="button" class="btn small" data-when-now>Adesso</button></div></label>
       <div class="tp-row">
         <label class="tp-field"><span>Km che puoi fare adesso</span><input id="tpNow" type="number" inputmode="numeric" min="0" max="2000" placeholder="es. 180" required></label>
         <label class="tp-field"><span>Km con il pieno</span><input id="tpFull" type="number" inputmode="numeric" min="50" max="2000" placeholder="es. 350" value="${esc(full)}" required></label>
@@ -348,7 +350,9 @@ async function runTrip() {
     const to = await $("#tpTo").resolve();
     if (!to) throw new Error("Scrivi la destinazione.");
     if (distKm(from.lat, from.lon, to.lat, to.lon) < 1) throw new Error("Partenza e destinazione coincidono.");
-    trip.plan = await planTrip(from, to, Math.min(now, full), full, t => { msg.textContent = t; });
+    const when = $("#tpWhen").value ? new Date($("#tpWhen").value).getTime() : Date.now();
+    if (when < Date.now() - 10 * 60000) throw new Error("L'orario di partenza è già passato: scegli adesso o un orario futuro.");
+    trip.plan = await planTrip(from, to, Math.min(now, full), full, t => { msg.textContent = t; }, Math.max(when, Date.now()));
     msg.textContent = "";
     renderTripResult(); drawTrip();
   } catch (e) {
@@ -367,7 +371,7 @@ function renderTripResult() {
   const url = { google: googleTripUrl(p), apple: appleTripUrl(p) };
   h += `<div class="tp-go">${order.map((k, i) => `<a class="btn${i === 0 ? " primary" : ""}" data-nav-open="${k}" href="${esc(url[k])}" target="_blank" rel="noopener">${IC.nav} ${i === 0 ? "Avvia con " : ""}${NAV[k].name}</a>`).join("")}</div>`;
   for (const w of p.warnings) h += `<div class="alert">${esc(w)}</div>`;
-  h += `<ol class="tp-steps"><li class="tp-a"><i>A</i><div><b>${esc(p.from.name || "Partenza")}</b><small>Parti con ${Math.round(p.rangeNow)} km di autonomia</small></div></li>`;
+  h += `<ol class="tp-steps"><li class="tp-a"><i>A</i><div><b>${esc(p.from.name || "Partenza")}</b><small>Parti ${p.start > Date.now() + 5 * 60000 ? `${fmtEta(new Date(p.start)).replace(/(\d\d:\d\d)$/, "alle $1")} ` : "adesso "}con ${Math.round(p.rangeNow)} km di autonomia</small></div></li>`;
   st.forEach((x, i) => {
     const r = x.r;
     h += `<li class="tp-stop" data-id="${x.s.id}"><i>${i + 1}</i><div>
@@ -380,7 +384,7 @@ function renderTripResult() {
   h += `<li class="tp-b"><i>B</i><div><b>${esc(p.to.name)}</b><small>Arrivi alle ${fmtEta(p.arrive.eta)} con ~${Math.max(0, Math.round(p.arrive.range))} km di autonomia</small></div></li></ol>`;
   h += `<p class="note">Il navigatore riceve partenza, soste e destinazione già in ordine: tocca Avvia. Le soste sono scelte tra i distributori aperti all'ora in cui ci arrivi, con una riserva di ${Math.round(p.reserve)} km. Tempi senza traffico: il navigatore li aggiorna.${st.length && isIOS ? " Su iPhone le tappe multiple richiedono iOS 18.4 o successivo." : ""}</p>`;
   const head = `<div class="tp-head"><div><b>${esc(p.from.name || "Partenza")} → ${esc(p.to.name)}</b>
-    <small>${Math.round(p.rangeNow)} km di autonomia ora · ${Math.round(p.rangeFull)} km con il pieno</small></div>
+    <small>${p.start > Date.now() + 5 * 60000 ? `Partenza ${fmtEta(new Date(p.start))} · ` : ""}${Math.round(p.rangeNow)} km di autonomia · ${Math.round(p.rangeFull)} km con il pieno</small></div>
     <button class="btn small" type="button" data-trip-edit>Modifica</button></div>`;
   $("#tripForm").hidden = true;
   $("#tripResult").innerHTML = head + h;
@@ -422,6 +426,7 @@ map.on("style.load", () => { if (state.tripOpen && trip.plan) setTimeout(drawTri
 $("#tripBtn").addEventListener("click", () => openTrip());
 $("#tripView").addEventListener("click", e => {
   if (e.target.closest("[data-trip-close]")) { closeTrip(); return; }
+  if (e.target.closest("[data-when-now]")) { $("#tpWhen").value = ""; return; }
   if (e.target.closest("[data-trip-edit]")) {
     trip.plan = null; clearTripMap(); $("#tripResult").innerHTML = ""; $("#tripForm").hidden = false;
     setSnap("full"); body.scrollTop = 0; return;
