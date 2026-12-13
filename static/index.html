@@ -31,9 +31,13 @@
       <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
   </form>
   <ul id="suggestions" role="listbox" hidden></ul>
-  <div class="seg" role="radiogroup" aria-label="Filtro">
-    <button role="radio" data-mode="open" aria-checked="true">Aperti ora</button>
-    <button role="radio" data-mode="all" aria-checked="false">Tutti</button>
+  <div class="top-row">
+    <div class="seg" role="radiogroup" aria-label="Filtro">
+      <button role="radio" data-mode="open" aria-checked="true">Aperti ora</button>
+      <button role="radio" data-mode="all" aria-checked="false">Tutti</button>
+    </div>
+    <button id="tripBtn" class="chip" type="button" aria-label="Viaggio con soste metano">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></svg>Viaggio</button>
   </div>
 </div>
 
@@ -58,6 +62,7 @@
       <ol id="cards" aria-busy="true"><li class="sk" aria-hidden="true"><i></i><i></i><i></i></li><li class="sk" aria-hidden="true"><i></i><i></i><i></i></li><li class="sk" aria-hidden="true"><i></i><i></i><i></i></li><li class="sk" aria-hidden="true"><i></i><i></i><i></i></li></ol>
     </div>
     <div id="detailView" hidden></div>
+    <div id="tripView" hidden></div>
   </div>
 </section>
 
@@ -105,5 +110,6 @@
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="app.js"></script>
+<script src="trip.js"></script>
 </body>
 </html>

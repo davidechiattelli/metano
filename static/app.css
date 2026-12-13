@@ -213,3 +213,50 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .seg-set { position: static; display: flex; margin: 8px 0 4px; box-shadow: none; background: var(--bg2); }
 .seg-set button { flex: 1 1 auto; font-size: 13px; padding: 8px 6px; white-space: nowrap; }
 @media (max-width: 350px) { .seg-set button { font-size: 12px; padding: 8px 3px; } }
+
+/* ---------- viaggio con soste ---------- */
+.top-row { display: flex; gap: 8px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 16px 0 12px; border: 0; border-radius: 22px;
+  background: var(--bg); box-shadow: var(--shadow); font-weight: 600; font-size: 14px; color: var(--fg); }
+.chip svg { width: 20px; height: 20px; fill: none; stroke: var(--primary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tp-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.tp-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--fg2); font-weight: 600; flex: 1; min-width: 0; }
+.tp-field input { height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); color: var(--fg);
+  padding: 0 12px; font-size: 16px; font-weight: 400; width: 100%; }
+.tp-field input:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+.tp-row { display: flex; gap: 10px; }
+.tp-in { position: relative; }
+.tp-sug { position: absolute; z-index: 5; left: 0; right: 0; top: 50px; margin: 0; padding: 4px 0; list-style: none; background: var(--bg);
+  border-radius: 12px; box-shadow: var(--shadow); font-weight: 400; }
+.tp-sug li { padding: 9px 12px; color: var(--fg); display: flex; flex-direction: column; cursor: pointer; }
+.tp-sug li small { color: var(--fg2); }
+.tp-sug li:active { background: var(--bg2); }
+#tpGo:disabled { opacity: .6; }
+.tp-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 10px; }
+.tp-sum > div { background: var(--bg2); border-radius: 12px; padding: 10px; }
+.tp-sum b { display: block; font-size: 17px; }
+.tp-sum small { color: var(--fg2); font-size: 12px; }
+.tp-steps { list-style: none; margin: 8px 0 0; padding: 0; position: relative; }
+.tp-steps::before { content: ""; position: absolute; left: 15px; top: 18px; bottom: 18px; width: 3px; background: var(--primary); opacity: .35; border-radius: 2px; }
+.tp-steps li { display: flex; gap: 12px; padding: 10px 0; position: relative; }
+.tp-steps li > i { flex: none; width: 33px; height: 33px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700;
+  background: var(--primary); color: #fff; border: 3px solid var(--bg); }
+.tp-steps li.tp-stop > i { background: var(--open); }
+.tp-steps li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tp-steps small { color: var(--fg2); font-size: 13px; }
+.tp-steps .pill { align-self: flex-start; margin-top: 4px; }
+.tp-stop { cursor: pointer; }
+.tp-pr { font-size: 13px; color: var(--fg2); margin-top: 2px; }
+.tp-pr .pp { display: inline; margin-right: 10px; }
+.tp-pr i { font-style: normal; font-size: 11px; }
+.tp-go .btn:not(.primary) { background: var(--bg2); color: var(--fg); }
+.tp-mk { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 700 14px/1 -apple-system, system-ui, sans-serif;
+  color: #fff; background: var(--open); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.tp-mk.a, .tp-mk.b { background: #1f5eff; }
+.tp-head { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.tp-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tp-head b { font-size: 16px; }
+.tp-head small { color: var(--fg2); font-size: 13px; }
+.tp-head .btn { background: var(--bg2); color: var(--fg); flex: none; }
+.tp-go { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin: 4px 0 8px; }
+.tp-go .btn { font-size: 14px; padding: 0 8px; }

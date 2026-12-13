@@ -165,6 +165,7 @@ function stationTitle(s) {
     const junk = n.length < 4 || /^[\W\d_]+$/.test(n) || /^(pv|p\.v\.)\s*\d/i.test(n);
     t = smartCase(stripLegal(junk ? s.operator : n)) || "Distributore";
   }
+  t = t.split(/\s+\|\s+/)[0].trim() || t;   // es. «Stoil Simple | gestori.prezzibenzina.it»
   return (s._title = t);
 }
 function stationAddress(s) {
@@ -320,7 +321,8 @@ const onIdle = () => { if (map.getStyle().layers.length > 1) { mapIdle = true; m
 map.on("idle", onIdle);
 setTimeout(() => tryReveal(true), 6000);   // mai una mappa vuota troppo a lungo
 
-const visible = s => s === state.selected || state.mode === "all" || isAvail(s);
+// in modalità viaggio la mappa mostra solo le soste del percorso
+const visible = s => state.tripIds ? state.tripIds.has(s.id) : s === state.selected || state.mode === "all" || isAvail(s);
 const ZK = { open: 5, soon: 4, self: 3, unknown: 2, closed: 1 };
 function geojson() {
   if (!state.data) return { type: "FeatureCollection", features: [] };
@@ -414,6 +416,7 @@ function mapPadding(extra = 0) {
 }
 /* inquadra la mia posizione e i 3 distributori visibili più vicini (entro 40 km) */
 function fitNearby(instant) {
+  if (state.tripOpen) return;   // in modalità viaggio la mappa resta sul percorso
   const me = state.me;
   state.followMe = true;
   const near = state.data.stations.filter(visible).map(s => [distKm(me.lat, me.lng, s.lat, s.lon), s])
@@ -570,7 +573,7 @@ function openDetail(id, fromHistory) {
     if (prev) history.replaceState({ d: id }, "", `#d${id}`);
     else history.pushState({ d: id }, "", `#d${id}`);
   }
-  $("#listView").hidden = true; $("#detailView").hidden = false;
+  $("#listView").hidden = true; $("#tripView").hidden = true; $("#detailView").hidden = false;
   renderDetail(); body.scrollTop = 0;
   if (state.snap !== "full") setSnap("half");
   refreshMarkers();
@@ -584,7 +587,9 @@ function closeDetail(skipHistory) {
 }
 function showList() {
   state.selected = null;
-  $("#detailView").hidden = true; $("#listView").hidden = false;
+  $("#detailView").hidden = true;
+  if (state.tripOpen) { $("#tripView").hidden = false; refreshMarkers(); return; }
+  $("#listView").hidden = false;
   refreshMarkers(); renderList();
 }
 window.addEventListener("popstate", e => {
