@@ -16,17 +16,18 @@ state.tripOpen = false;
 let routerQueue = Promise.resolve(), lastCall = 0;
 const routerDown = {};
 const pause = ms => new Promise(r => setTimeout(r, ms));
-function osrm(points, annotations) {
+// alts: chiede anche i percorsi alternativi (restituisce l'elenco, il più veloce per primo)
+function osrm(points, annotations, alts) {
   const run = routerQueue.then(async () => {
     const wait = 350 - (Date.now() - lastCall); if (wait > 0) await pause(wait);
-    try { return await osrmNow(points, annotations); } finally { lastCall = Date.now(); }
+    try { const rs = await osrmNow(points, annotations, alts); return alts ? rs : rs[0]; } finally { lastCall = Date.now(); }
   });
   routerQueue = run.catch(() => {});
   return run;
 }
-async function osrmNow(points, annotations) {
+async function osrmNow(points, annotations, alts) {
   const coords = points.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(";");
-  const qs = `?overview=full&geometries=geojson&steps=false${annotations ? "&annotations=distance,duration" : ""}`;
+  const qs = `?overview=full&geometries=geojson&steps=${alts ? "true&alternatives=3" : "false"}${annotations ? "&annotations=distance,duration" : ""}`;
   let last;
   for (const base of ROUTERS) {
     if (routerDown[base] > Date.now()) continue;   // irraggiungibile da poco: passo al successivo
@@ -36,18 +37,19 @@ async function osrmNow(points, annotations) {
         const r = await fetch(base + coords + qs, { signal: ctl.signal }); clearTimeout(tm);
         if (r.status === 429 || r.status >= 500) { last = new Error("HTTP " + r.status); await pause(1500); continue; }
         const j = await r.json();
-        if (j.code === "Ok" && j.routes && j.routes.length) return j.routes[0];
+        if (j.code === "Ok" && j.routes && j.routes.length) return j.routes;
         if (j.code === "NoRoute") throw Object.assign(new Error("Nessun percorso stradale tra questi punti"), { final: true });
         last = new Error(j.message || j.code); break;
       } catch (e) { if (e.final) throw e; last = e; routerDown[base] = Date.now() + 10 * 60000; break; }
     }
   }
-  try { return await valhalla(points, annotations); } catch (e) { last = e; }
+  try { return await valhalla(points, annotations, alts); } catch (e) { last = e; }
   throw Object.assign(new Error("Il servizio dei percorsi non risponde. Riprova tra poco."), { cause: last });
 }
 // riserva: Valhalla (sempre OpenStreetMap), convertito nel formato OSRM usato qui
-async function valhalla(points, annotations) {
+async function valhalla(points, annotations, alts) {
   const body = { locations: points.map(p => ({ lat: p.lat, lon: p.lon, type: "break" })), costing: "auto", units: "kilometers" };
+  if (alts && points.length === 2) body.alternates = 2;
   const r = await fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(body)));
   const j = await r.json(); if (!j.trip) throw new Error(j.error || "valhalla");
   const decode = str => { // polyline a 6 decimali
@@ -63,11 +65,34 @@ async function valhalla(points, annotations) {
     }
     return out;
   };
-  const legs = j.trip.legs.map(l => ({ distance: l.summary.length * 1000, duration: l.summary.time, coords: decode(l.shape) }));
-  const coordinates = legs.flatMap((l, k) => k ? l.coords.slice(1) : l.coords);
-  return { distance: j.trip.summary.length * 1000, duration: j.trip.summary.time, geometry: { type: "LineString", coordinates },
-    legs: legs.map(l => ({ distance: l.distance, duration: l.duration, annotation: annotations ? null : undefined })) };
+  const conv = trip => {
+    const legs = trip.legs.map(l => ({ distance: l.summary.length * 1000, duration: l.summary.time, coords: decode(l.shape) }));
+    const coordinates = legs.flatMap((l, k) => k ? l.coords.slice(1) : l.coords);
+    return { distance: trip.summary.length * 1000, duration: trip.summary.time, geometry: { type: "LineString", coordinates },
+      legs: legs.map(l => ({ distance: l.distance, duration: l.duration })) };
+  };
+  return [conv(j.trip), ...(j.alternates || []).map(a => conv(a.trip))];
 }
+// nome breve del percorso dalle strade principali (es. «A21 · A1»), come nei navigatori
+// tratti autostradali che su OpenStreetMap hanno solo il nome
+const ROAD_NAMES = { "Autostrada dei Vini": "A21", "Autostrada del Sole": "A1", "Autostrada Serenissima": "A4", "Autostrada Torino-Milano": "A4",
+  "Autostrada Adriatica": "A14", "Autostrada dei Fiori": "A10", "Autostrada Azzurra": "A12", "Autostrada Torino-Savona": "A6",
+  "Autostrada dei Laghi": "A8", "Autostrada del Brennero": "A22", "Autostrada dei Parchi": "A24", "Autostrada del Mediterraneo": "A2",
+  "Autostrada La Verdemare": "A26", "Autostrada Firenze-Mare": "A11", "Autostrada della Cisa": "A15", "Autostrada dei Due Mari": "A16" };
+function routeLabel(route) {
+  const steps = (route.legs[0] && route.legs[0].steps) || [];
+  const by = new Map();
+  for (const st of steps) {
+    let ref = (st.ref || "").split(";")[0].trim() || ROAD_NAMES[(st.name || "").trim()] || "";
+    if (ref === "A1var") ref = "A1 Variante";
+    if (!ref) continue;
+    const e = by.get(ref) || { d: 0, first: by.size }; e.d += st.distance; by.set(ref, e);
+  }
+  const top = [...by.entries()].filter(([, e]) => e.d > 15000).sort((a, b) => b[1].d - a[1].d).slice(0, 3)
+    .sort((a, b) => a[1].first - b[1].first).map(([r]) => r);
+  return top.length ? top.join(" · ") : (route.legs[0] && route.legs[0].summary) || "";
+}
+
 async function photon(text) {
   const c = state.me || map.getCenter();
   const lat = c.lat, lon = c.lng ?? c.lon;
@@ -90,9 +115,26 @@ async function photon(text) {
     const main = p.name || [p.street, p.housenumber].filter(Boolean).join(" ") || p.city;
     const parts = [p.name && p.street ? [p.street, p.housenumber].filter(Boolean).join(" ") : "", p.city, p.county, p.state];
     const sec = parts.filter((x, k) => x && x !== main && parts.indexOf(x) === k).slice(0, 2).join(", ");
-    return { name: main, sub: sec, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
-  });
+    const isStreet = p.osm_key === "highway" || p.type === "street";
+    return { name: main, sub: sec, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+      street: p.street || (isStreet ? p.name : null), hn: p.housenumber || null, city: p.city || p.town || p.village || p.county || "" };
+  }).map((f, k) => [f, k])
+    // prima i risultati la cui via (o nome) è proprio quella scritta: «Via dell'Astronauta 12» non deve dare «Via dell'Arco 12a»
+    .sort((x, y) => (matches(text, y[0]) - matches(text, x[0])) || x[1] - y[1]).map(([f]) => f)
+    .filter((f, k, all) => all.findIndex(g => norm(g.name) === norm(f.name) && g.city === f.city) === k);   // stessa via in più tratti
 }
+const norm = t => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+const matches = (text, f) => { const q = norm(text), n = norm(f.street || f.name); return n && q.includes(n) ? 1 : 0; };
+// numero civico scritto dall'utente ma assente su OpenStreetMap: lo teniamo. Il percorso usa la posizione della via,
+// mentre Google Maps e Mappe di Apple ricevono l'indirizzo scritto e trovano il civico da soli
+function houseNumber(text) { const m = text.match(/(?:^|[\s,])(\d{1,4}\s?[a-zA-Z]?(?:\/\d+)?)(?=$|[\s,])/); return m ? m[1].replace(/\s+/g, "") : null; }
+function withNumber(f, text) {
+  const n = houseNumber(text);
+  if (!n || f.hn || !f.street || f.street.includes(n)) return f;
+  const name = `${f.street} ${n}`;
+  return { ...f, name, sub: [f.city, "civico non in mappa: va alla via"].filter(Boolean).join(" · "), query: f.city ? `${name}, ${f.city}` : name };
+}
+const placeLabel = f => f.name + (f.city ? ", " + f.city : f.sub ? ", " + f.sub.split(",")[0] : "");
 
 /* ---------------- geometria del percorso ---------------- */
 // punti campione ogni ~250 m, ciascuno con km e secondi dalla partenza, in una griglia per trovarli in fretta
@@ -151,9 +193,13 @@ async function realDetour(idx, c) {
   const r = await osrm([{ lat: a[0], lon: a[1] }, { lat: c.s.lat, lon: c.s.lon }, { lat: b[0], lon: b[1] }]);
   return { km: Math.max(0, r.distance / 1000 - (b[2] - a[2])), sec: Math.max(0, r.duration - (b[3] - a[3])) };
 }
-async function planTrip(from, to, rangeNow, rangeFull, progress, departAt = Date.now()) {
-  progress("Calcolo il percorso…");
-  const route = await osrm([from, to], true);
+// percorsi possibili tra partenza e arrivo (il più veloce per primo, poi le alternative)
+async function tripRoutes(from, to) {
+  const rs = await osrm([from, to], true, true);
+  return rs.slice(0, 3).map((route, i) => ({ route, label: routeLabel(route), plan: null, i }));
+}
+async function planTrip(from, to, rangeNow, rangeFull, progress, departAt = Date.now(), route = null) {
+  if (!route) { progress("Calcolo il percorso…"); route = await osrm([from, to], true); }
   const idx = routeIndex(route);
   const reserve = Math.min(50, Math.max(25, rangeFull * 0.1));
   // distributori nel corridoio del percorso
@@ -240,17 +286,19 @@ async function planTrip(from, to, rangeNow, rangeFull, progress, departAt = Date
 
 /* ---------------- link per i navigatori ---------------- */
 const ll = p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+// tappe da passare al navigatore: soste metano più l'eventuale punto di passaggio, nell'ordine di percorrenza
+const navStops = p => [...p.stops.map(x => ({ lat: x.s.lat, lon: x.s.lon, km: x.km })), ...(p.via ? [p.via] : [])].sort((a, b) => a.km - b.km);
 function googleTripUrl(p) {
-  const u = new URLSearchParams({ api: "1", destination: ll(p.to), travelmode: "driving" });
-  if (!p.from.me) u.set("origin", ll(p.from));
-  if (p.stops.length) u.set("waypoints", p.stops.map(x => ll(x.s)).join("|"));
+  const u = new URLSearchParams({ api: "1", destination: p.to.query || ll(p.to), travelmode: "driving" });
+  if (!p.from.me) u.set("origin", p.from.query || ll(p.from));
+  const w = navStops(p); if (w.length) u.set("waypoints", w.map(ll).join("|"));
   return "https://www.google.com/maps/dir/?" + u.toString();
 }
 function appleTripUrl(p) {
   const u = new URLSearchParams();
-  if (!p.from.me) u.set("source", ll(p.from));
-  u.set("destination", ll(p.to));
-  for (const x of p.stops) u.append("waypoint", ll(x.s));
+  if (!p.from.me) u.set("source", p.from.query || ll(p.from));
+  u.set("destination", p.to.query || ll(p.to));
+  for (const x of navStops(p)) u.append("waypoint", ll(x));
   u.set("mode", "driving");
   return "https://maps.apple.com/directions?" + u.toString();
 }
@@ -293,24 +341,37 @@ function wirePlace(input, key) {
     if (input.value.trim().length < 3) { ul.hidden = true; return; }
     timer = setTimeout(async () => {
       const my = ++seq;
-      try { res = await photon(input.value.trim()); } catch { res = []; }
+      const text = input.value.trim();
+      try { res = (await photon(text)).map(f => withNumber(f, text)); } catch { res = []; }
       if (my !== seq) return;
-      ul.innerHTML = res.length ? res.map((f, i) => `<li data-i="${i}">${esc(f.name)}<small>${esc(f.sub)}</small></li>`).join("") : `<li><small>Nessun risultato</small></li>`;
+      ul.innerHTML = meItem() + (res.length ? res.map((f, i) => `<li data-i="${i}">${esc(f.name)}<small>${esc(f.sub)}</small></li>`).join("") : `<li><small>Nessun risultato</small></li>`);
       ul.hidden = false;
     }, 280);
   });
+  // partenza: «La mia posizione» sempre a portata di dito, anche dopo aver scritto altro
+  const meItem = () => key === "from" ? `<li data-me><span>📍 La mia posizione</span><small>${state.me ? "Parti da dove sei adesso" : "Serve il permesso di localizzazione"}</small></li>` : "";
+  if (key === "from") input.addEventListener("focus", () => {
+    if (input.value.trim().length < 3) { ul.innerHTML = meItem(); ul.hidden = false; }
+  });
   ul.addEventListener("click", e => {
+    if (e.target.closest("li[data-me]")) {
+      trip[key] = null; input.value = ""; ul.hidden = true;   // vuoto = la mia posizione
+      if (!state.me) startLocating(false);   // chiede la posizione senza spostare mappa e pannello
+      return;
+    }
     const li = e.target.closest("li[data-i]"); if (!li) return;
-    const f = res[+li.dataset.i]; trip[key] = f; input.value = f.name + (f.sub ? ", " + f.sub.split(",")[0] : ""); ul.hidden = true;
+    const f = res[+li.dataset.i]; trip[key] = f; input.value = placeLabel(f); ul.hidden = true;
     localStorage.setItem("trip-" + key, JSON.stringify({ ...f, label: input.value }));
   });
   input.addEventListener("blur", () => setTimeout(() => { ul.hidden = true; }, 200));
   input.resolve = async () => {
     if (trip[key]) return trip[key];
     const text = input.value.trim(); if (!text) return null;
+    if (/^la mia posizione$/i.test(text)) return null;
     const r = await photon(text); if (!r.length) throw new Error(`Non trovo «${text}»`);
-    trip[key] = r[0]; input.value = r[0].name + (r[0].sub ? ", " + r[0].sub.split(",")[0] : "");
-    return r[0];
+    const f = withNumber(r[0], text);
+    trip[key] = f; input.value = placeLabel(f);
+    return f;
   };
 }
 function openTrip(fromHistory) {
@@ -346,19 +407,66 @@ async function runTrip() {
   try {
     let from;
     if ($("#tpFrom").value.trim()) from = await $("#tpFrom").resolve();
-    else if (state.me) from = { lat: state.me.lat, lon: state.me.lng, name: "La mia posizione", me: true };
-    else throw new Error("Non conosco la tua posizione: scrivi da dove parti.");
+    if (!from && state.me) from = { lat: state.me.lat, lon: state.me.lng, name: "La mia posizione", me: true };
+    else if (!from) throw new Error("Non conosco la tua posizione: scrivi da dove parti.");
     const to = await $("#tpTo").resolve();
     if (!to) throw new Error("Scrivi la destinazione.");
     if (distKm(from.lat, from.lon, to.lat, to.lon) < 1) throw new Error("Partenza e destinazione coincidono.");
     const when = $("#tpWhen").value ? new Date($("#tpWhen").value).getTime() : Date.now();
     if (when < Date.now() - 10 * 60000) throw new Error("L'orario di partenza è già passato: scegli adesso o un orario futuro.");
-    trip.plan = await planTrip(from, to, Math.min(now, full), full, t => { msg.textContent = t; }, Math.max(when, Date.now()));
+    msg.textContent = "Calcolo il percorso…";
+    trip.ctx = { from, to, rangeNow: Math.min(now, full), rangeFull: full, departAt: Math.max(when, Date.now()) };
+    trip.options = await tripRoutes(from, to);
+    trip.sel = 0;
+    await planOption(0, t => { msg.textContent = t; });
     msg.textContent = "";
-    renderTripResult(); drawTrip();
+    renderTripResult(); drawTrip(true);
   } catch (e) {
     msg.textContent = e.message || "Qualcosa è andato storto. Riprova.";
   } finally { trip.busy = false; btn.disabled = false; }
+}
+// punto di passaggio che tiene il navigatore sul percorso alternativo scelto: nel tratto che solo questo percorso fa,
+// a meno che una sosta non ci passi già (Google e Apple ricalcolano il loro percorso più veloce tra una tappa e l'altra)
+function viaPoint(o) {
+  const fastIdx = routeIndex(trip.options[0].route), co = o.route.geometry.coordinates;
+  const step = Math.max(1, Math.floor(co.length / 400)), far = [];
+  for (let k = 0; k < co.length; k += step) if (!nearestOnRoute(fastIdx, co[k][1], co[k][0])) far.push(k);
+  if (far.length < 3) return null;
+  const altIdx = routeIndex(o.route);
+  const onAlt = p => nearestOnRoute(altIdx, p.lat, p.lon);
+  const farPts = far.map(k => ({ lat: co[k][1], lon: co[k][0] }));
+  if (o.plan.stops.some(x => farPts.some(q => distKm(q.lat, q.lon, x.s.lat, x.s.lon) < 5))) return null;
+  const mid = farPts[Math.floor(farPts.length / 2)], n = onAlt(mid);
+  return { lat: mid.lat, lon: mid.lon, km: n ? n.km : 0 };
+}
+async function planOption(i, progress) {
+  const o = trip.options[i], c = trip.ctx;
+  if (!o.plan) {
+    o.plan = await planTrip(c.from, c.to, c.rangeNow, c.rangeFull, progress, c.departAt, o.route);
+    if (i > 0) o.plan.via = viaPoint(o);
+  }
+  trip.sel = i; trip.plan = o.plan;
+}
+// scelta di un percorso alternativo: le soste si calcolano la prima volta che lo scegli
+async function selectOption(i) {
+  if (trip.busy || !trip.options || i === trip.sel || !trip.options[i]) return;
+  trip.busy = true;
+  const box = $("#tpAltMsg"); if (box) box.textContent = "Calcolo le soste per questo percorso…";
+  document.querySelectorAll(".tp-alts button").forEach(b => b.classList.toggle("sel", +b.dataset.alt === i));
+  try { await planOption(i, t => { if (box) box.textContent = t; }); renderTripResult(); drawTrip(false); }
+  catch (e) { if (box) box.textContent = e.message || "Non riesco a calcolare questo percorso."; }
+  finally { trip.busy = false; }
+}
+function altsHtml() {
+  const os = trip.options || []; if (os.length < 2) return "";
+  const fastest = os[0].route.duration;
+  return `<div class="tp-alts" role="radiogroup" aria-label="Percorsi">${os.map((o, i) => {
+    const dur = o.route.duration, km = o.route.distance / 1000;   // stesso metro per tutti: guida senza soste
+    const diff = Math.round((o.route.duration - fastest) / 60);
+    return `<button type="button" role="radio" aria-checked="${i === trip.sel}" class="${i === trip.sel ? "sel" : ""}" data-alt="${i}">
+      <b>${esc(o.label || `Percorso ${i + 1}`)}</b><small>${fmtDur(dur)} · ${Math.round(km)} km</small><small>${o.plan ? (o.plan.stops.length ? `${o.plan.stops.length} ${o.plan.stops.length === 1 ? "sosta" : "soste"} metano` : "nessuna sosta") : "tocca per le soste"}</small>
+      <em>${i === 0 ? "Più veloce" : `+${diff} min di guida`}</em></button>`;
+  }).join("")}</div><p class="note" id="tpAltMsg" role="status"></p>`;
 }
 function renderTripResult() {
   const p = trip.plan, st = p.stops;
@@ -382,28 +490,38 @@ function renderTripResult() {
       <span class="pill ${r.st}">${esc(r.st === "self" ? "Self-service" : r.short)}</span>${x.s.price ? `<span class="tp-pr">${priceHtml(x.s, " €/kg")}</span>` : ""}
     </div></li>`;
   });
+  if (p.via) h += `<li class="tp-via"><i>·</i><div><b>Punto di passaggio</b><small>Nel navigatore compare come tappa: serve a restare su questo percorso invece del più veloce.</small></div></li>`;
   h += `<li class="tp-b"><i>B</i><div><b>${esc(p.to.name)}</b><small>Arrivi alle ${fmtEta(p.arrive.eta)} con ~${Math.max(0, Math.round(p.arrive.range))} km di autonomia</small></div></li></ol>`;
   h += `<p class="note">Il navigatore riceve partenza, soste e destinazione già in ordine: tocca Avvia. Le soste sono scelte tra i distributori aperti all'ora in cui ci arrivi, con una riserva di ${Math.round(p.reserve)} km. Tempi senza traffico: il navigatore li aggiorna.${st.length && isIOS ? " Su iPhone le tappe multiple richiedono iOS 18.4 o successivo." : ""}</p>`;
   const head = `<div class="tp-head"><div><b>${esc(p.from.name || "Partenza")} → ${esc(p.to.name)}</b>
     <small>${p.start > Date.now() + 5 * 60000 ? `Partenza ${fmtEta(new Date(p.start))} · ` : ""}${Math.round(p.rangeNow)} km di autonomia · ${Math.round(p.rangeFull)} km con il pieno</small></div>
     <button class="btn small" type="button" data-trip-edit>Modifica</button></div>`;
   $("#tripForm").hidden = true;
-  $("#tripResult").innerHTML = head + h;
+  $("#tripResult").innerHTML = head + altsHtml() + h;
 }
 function clearTripMap() {
   for (const m of trip.markers) m.remove(); trip.markers = [];
   if (state.tripIds) { state.tripIds = null; refreshMarkers(); }
   if (trip.savedMaxBounds) { map.setMaxBounds(trip.savedMaxBounds); trip.savedMaxBounds = null; }
+  for (const id of ["trip-alt-line", "trip-alt-case"]) if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource("trip-alt")) map.removeSource("trip-alt");
   if (map.getLayer("trip-line")) map.removeLayer("trip-line");
   if (map.getLayer("trip-case")) map.removeLayer("trip-case");
   if (map.getSource("trip")) map.removeSource("trip");
 }
-function drawTrip() {
+function drawTrip(fit = true) {
   const p = trip.plan; if (!p || !state.tripOpen) return;
   clearTripMap();
   state.tripIds = new Set(p.stops.map(x => x.s.id)); refreshMarkers();
+  const others = (trip.options || []).filter(o => o.i !== trip.sel);
+  map.addSource("trip-alt", { type: "geojson", data: { type: "FeatureCollection", features: others.map(o => ({ type: "Feature",
+    geometry: (o.plan ? o.plan.route : o.route).geometry, properties: { i: o.i } })) } });
   map.addSource("trip", { type: "geojson", data: { type: "Feature", geometry: p.route.geometry, properties: {} } });
   const before = map.getLayer("st-sel") ? "st-sel" : undefined;
+  map.addLayer({ id: "trip-alt-case", type: "line", source: "trip-alt", layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#ffffff", "line-opacity": .9, "line-width": ["interpolate", ["linear"], ["zoom"], 5, 5, 12, 9] } }, before);
+  map.addLayer({ id: "trip-alt-line", type: "line", source: "trip-alt", layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#8fa3c7", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3, 12, 5] } }, before);
   map.addLayer({ id: "trip-case", type: "line", source: "trip", layout: { "line-join": "round", "line-cap": "round" },
     paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 6, 12, 10] } }, before);
   map.addLayer({ id: "trip-line", type: "line", source: "trip", layout: { "line-join": "round", "line-cap": "round" },
@@ -415,23 +533,29 @@ function drawTrip() {
   mk(p.from.lat, p.from.lon, "A", "a");
   p.stops.forEach((x, i) => mk(x.s.lat, x.s.lon, String(i + 1), "s"));
   mk(p.to.lat, p.to.lon, "B", "b");
-  const co = p.route.geometry.coordinates;
-  const b = co.reduce((acc, c) => [[Math.min(acc[0][0], c[0]), Math.min(acc[0][1], c[1])], [Math.max(acc[1][0], c[0]), Math.max(acc[1][1], c[1])]], [[180, 90], [-180, -90]]);
   setSnap("half"); state.followMe = false;   // la posizione non deve riportare la mappa su di te
+  if (!fit) { if (!trip.savedMaxBounds) trip.savedMaxBounds = map.getMaxBounds(); map.setMaxBounds(null); return; }
+  const co = [p.route, ...others.map(o => o.route)].flatMap(r => r.geometry.coordinates);
+  const b = co.reduce((acc, c) => [[Math.min(acc[0][0], c[0]), Math.min(acc[0][1], c[1])], [Math.max(acc[1][0], c[0]), Math.max(acc[1][1], c[1])]], [[180, 90], [-180, -90]]);
   if (!trip.savedMaxBounds) trip.savedMaxBounds = map.getMaxBounds();
   map.setMaxBounds(null);   // col pannello a metà il percorso intero deve poter stare nella parte visibile
   map.fitBounds(b, { padding: { ...mapPadding(30), right: isDesktop() ? 30 : 64 }, duration: 600, maxZoom: 13 });
 }
-map.on("style.load", () => { if (state.tripOpen && trip.plan) setTimeout(drawTrip, 0); });
+map.on("style.load", () => { if (state.tripOpen && trip.plan) setTimeout(() => drawTrip(false), 0); });
+map.on("click", "trip-alt-line", e => { if (e.features && e.features.length) selectOption(e.features[0].properties.i); });
+map.on("mouseenter", "trip-alt-line", () => { map.getCanvas().style.cursor = "pointer"; });
+map.on("mouseleave", "trip-alt-line", () => { map.getCanvas().style.cursor = ""; });
 
 $("#tripBtn").addEventListener("click", () => openTrip());
 $("#tripView").addEventListener("click", e => {
   if (e.target.closest("[data-trip-close]")) { closeTrip(); return; }
   if (e.target.closest("[data-when-now]")) { $("#tpWhen").value = ""; return; }
   if (e.target.closest("[data-trip-edit]")) {
-    trip.plan = null; clearTripMap(); $("#tripResult").innerHTML = ""; $("#tripForm").hidden = false;
+    trip.plan = null; trip.options = null; clearTripMap(); $("#tripResult").innerHTML = ""; $("#tripForm").hidden = false;
     setSnap("full"); body.scrollTop = 0; return;
   }
+  const alt = e.target.closest("[data-alt]");
+  if (alt) { selectOption(+alt.dataset.alt); return; }
   const stop = e.target.closest(".tp-stop");
   if (stop) { const s = state.byId.get(+stop.dataset.id); if (s) centerOn({ lat: s.lat, lng: s.lon }, 13); }
 });
