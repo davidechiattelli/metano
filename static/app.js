@@ -559,7 +559,7 @@ function openSummary(nOpen, nSelf, nUnk, where) {
 function italySummary(nOpen, nSelf, nUnk) {
   let t = `${nOpen} ${nOpen === 1 ? "distributore aperto" : "distributori aperti"} in Italia`;
   if (nSelf) t += ` + ${nSelf} self-service`;
-  if (nUnk) t += ` + ${nUnk} con orario non comunicato`;
+  if (nUnk) t += ` + ${nUnk} senza orario`;
   return t;
 }
 function listTitleText(mode, me) {
