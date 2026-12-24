@@ -30,6 +30,10 @@ L’app gira nel browser. Per funzionare chiede alcune cose a servizi esterni:
 
 Come per qualsiasi sito, questi servizi vedono anche l’indirizzo IP del dispositivo. La posizione precisa resta sul telefono, salvo quando la usi come partenza di un viaggio o per centrare la ricerca. Indicazioni e avvio del viaggio aprono Google Maps o Mappe di Apple solo se tocchi il pulsante: in quel caso quelle app ricevono le tappe.
 
+## Orario non comunicato
+
+Chi non ha comunicato gli orari è mostrato in giallo. Con «Aperti ora» questi distributori restano visibili, ma non sono conteggiati come aperti. Il nome dell’impianto non viene usato per indovinare l’orario.
+
 ## Limiti dei dati
 
-Gli orari del Ministero e di OpenStreetMap sono spesso quelli dell’impianto: l’erogazione del metano può avere orari più ridotti. Dove Federmetano pubblica gli orari del self, sono usati quelli. Molti gestori non comunicano gli orari: sono mostrati in giallo come «orario non comunicato», restano visibili con «Aperti ora» e non sono conteggiati come aperti. Il nome dell’impianto non viene usato per indovinare l’orario. Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.
+Gli orari del Ministero e di OpenStreetMap sono spesso quelli dell’impianto: l’erogazione del metano può avere orari più ridotti. Dove Federmetano pubblica gli orari del self, sono usati quelli. Molti gestori non comunicano gli orari (sono mostrati come «orario non comunicato»). Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.
