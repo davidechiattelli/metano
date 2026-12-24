@@ -3,7 +3,7 @@
    Dati: stations.json (MIMIT Osservaprezzi + OpenStreetMap), stato calcolato qui in ora italiana. */
 
 const DAY = ["", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica", "Festivi"];
-const PEEK = 214, STALE_DAYS = 30, SOON_MIN = 45, NEAR_KM = 30, LIST_MAX = 40;
+const PEEK = 260, STALE_DAYS = 30, SOON_MIN = 45, NEAR_KM = 30, LIST_MAX = 40;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const isDesktop = () => matchMedia("(min-width: 860px)").matches;
