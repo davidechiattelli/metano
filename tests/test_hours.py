@@ -66,6 +66,23 @@ class TestMimitWeek(unittest.TestCase):
         ])
         self.assertEqual(w["days"]["8"], "closed")
 
+    def test_festivi_con_orario(self):
+        w = mimit_week([
+            mimit_day(1, oraAperturaOrarioContinuato="07:00", oraChiusuraOrarioContinuato="20:00"),
+            mimit_day(8, oraAperturaOrarioContinuato="08:00", oraChiusuraOrarioContinuato="13:00"),
+        ])
+        self.assertEqual(w["days"]["8"], [[480, 780]])
+
+    def test_festivi_riga_vuota(self):
+        # L'API MIMIT invia il giorno 8 anche quando non ci sono orari: flag falsi e ore nulle.
+        # Non e' un orario comunicato e non va copiato dal giorno della settimana.
+        w = mimit_week([
+            mimit_day(1, oraAperturaOrarioContinuato="07:00", oraChiusuraOrarioContinuato="20:00"),
+            mimit_day(8, flagOrarioContinuato=False),
+        ])
+        self.assertIsNone(w["days"]["8"])
+        self.assertEqual(w["days"]["1"], [[420, 1200]])
+
     def test_non_comunicato(self):
         self.assertIsNone(mimit_week([mimit_day(1, flagNonComunicato=True, flagOrarioContinuato=False)]))
         self.assertIsNone(mimit_week([]))

@@ -49,8 +49,16 @@ const hm = m => {
   return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
 };
 function dayValue(week, wd, holiday) {
-  if (holiday && week.days["8"] != null) return week.days["8"];
+  // In un festivo vale solo l'orario dei festivi. Senza quel dato non si usa il giorno della settimana.
+  if (holiday) return week.days["8"] != null ? week.days["8"] : null;
   return week.days[String(wd)];
+}
+function addDays(t, n) {
+  const dt = new Date(Date.UTC(t.y, t.m - 1, t.d + n));
+  return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), wd: ((t.wd - 1 + n) % 7) + 1, min: 0 };
+}
+function holidayHoursMissing(week, t) {
+  return isHoliday(t) && (!week || !week.days || week.days["8"] == null);
 }
 function usableIntervals(v) {
   return Array.isArray(v) ? v.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a) : [];
@@ -107,12 +115,23 @@ function priceAgeDays(s) {
   return (Date.now() - at.getTime()) / 86400000;
 }
 function nextOpening(week, t) {
+  let skippedUnknownHoliday = false;
   for (let i = 1; i <= 7; i++) {
-    const wd = ((t.wd - 1 + i) % 7) + 1, v = week.days[String(wd)];
+    const day = addDays(t, i), hol = isHoliday(day), v = dayValue(week, day.wd, hol);
+    const unknown = v == null || (Array.isArray(v) && !usableIntervals(v).length);
+    if (unknown) {
+      // Solo il festivo senza orario cambia il testo: un giorno feriale non comunicato resta come prima.
+      if (hol) skippedUnknownHoliday = true;
+      continue;
+    }
+    if (v === "closed") continue;
     const iv = usableIntervals(v);
-    if (iv.length) return `${i === 1 ? "Riapre domani" : "Riapre " + DAY[wd].toLowerCase()} alle ${hm(iv[0][0])}`;
+    const when = i === 1 ? "domani" : DAY[day.wd].toLowerCase();
+    // Se si salta un festivo senza orario, non si lascia intendere che quel giorno sia chiuso.
+    if (skippedUnknownHoliday) return `Prossima apertura nota ${when} alle ${hm(iv[0][0])}`;
+    return `${i === 1 ? "Riapre domani" : "Riapre " + when} alle ${hm(iv[0][0])}`;
   }
-  return "";
+  return skippedUnknownHoliday ? "Nei prossimi giorni l'orario non è comunicato" : "";
 }
 /* Stato di un impianto all'istante t.
    st: open | soon | self | closed | unknown; head: frase principale; detail: frase secondaria; short: per l'elenco
@@ -700,9 +719,14 @@ function renderDetail() {
   if (pref) h += `<p class="nav-pref">Con ${NAV[pref].name} · <button class="link" data-nav-pick>Cambia</button></p>`;
   h += `<div class="sec"><h3>Orari</h3>`;
   if (r.src) {
-    const todayKey = hol && r.src.week.days["8"] != null ? 8 : t.wd;
-    const keys = [1, 2, 3, 4, 5, 6, 7].concat(r.src.week.days["8"] != null ? [8] : []);
-    h += `<table class="hours">${keys.map(k => `<tr class="${k === todayKey ? "today" : ""}"><td>${DAY[k]}</td><td>${esc(describeDay(r.src.week.days[String(k)]))}</td></tr>`).join("")}</table>`;
+    const holMissing = holidayHoursMissing(r.src.week, t);
+    const todayKey = hol ? 8 : t.wd;
+    const keys = [1, 2, 3, 4, 5, 6, 7].concat(hol || r.src.week.days["8"] != null ? [8] : []);
+    h += `<table class="hours">${keys.map(k => `<tr class="${k === todayKey ? "today" : ""}"><td>${DAY[k]}</td><td>${esc(describeDay(k === 8 && holMissing ? null : r.src.week.days[String(k)]))}</td></tr>`).join("")}</table>`;
+    if (holMissing) {
+      const usual = describeDay(r.src.week.days[String(t.wd)]);
+      h += `<p class="note">Oggi è festivo e l'orario dei festivi non è comunicato. Nei giorni normali, ${DAY[t.wd].toLowerCase()}: ${esc(usual)}. Questo è l'orario dei giorni normali, non quello dei festivi.</p>`;
+    }
     const note = r.src.src === "self" ? "Orari del metano self-service (con e senza personale), dalla mappa self-service di Federmetano."
       : r.src.src === "osm_cng" ? "Orari di erogazione del metano, da OpenStreetMap."
       : r.src.src === "mimit" ? "Orari dell'impianto comunicati dal gestore al Ministero. L'erogazione del metano può avere orari più ridotti."
@@ -715,7 +739,13 @@ function renderDetail() {
     h += `<p class="note"><b>Self-service del metano:</b> la prima volta serve il tutorial e l'abilitazione (<a href="https://www.iovadoametano.it" target="_blank" rel="noopener">iovadoametano.it</a>); si paga solo con carta o bancomat.</p>`;
   const others = s.hours.filter(x => x !== r.src && (x.raw || x.week));
   if (others.length) {
-    h += `<details class="src"><summary>Altre fonti di orario</summary>${others.map(o => `<p><b>${SRC_NAME[o.src] || o.src}:</b> ${esc(o.raw || [1, 2, 3, 4, 5, 6, 7].map(k => DAY[k].slice(0, 3) + " " + describeDay(o.week.days[String(k)])).join(", "))}</p>`).join("")}</details>`;
+    h += `<details class="src"><summary>Altre fonti di orario</summary>${others.map(o => {
+      if (o.raw) return `<p><b>${SRC_NAME[o.src] || o.src}:</b> ${esc(o.raw)}</p>`;
+      const miss = holidayHoursMissing(o.week, t);
+      const ks = [1, 2, 3, 4, 5, 6, 7].concat(hol || (o.week && o.week.days["8"] != null) ? [8] : []);
+      const txt = ks.map(k => DAY[k].slice(0, 3) + " " + describeDay(k === 8 && miss ? null : o.week.days[String(k)])).join(", ");
+      return `<p><b>${SRC_NAME[o.src] || o.src}:</b> ${esc(txt)}</p>`;
+    }).join("")}</details>`;
   }
   h += `</div><div class="foot">${s.name ? `Impianto «${esc(smartCase(s.name))}» · ` : ""}${esc(smartCase(stripLegal(s.operator)))}<br>
     Fonte: ${s.fm ? "Federmetano, mappa dei distributori self-service" : `MIMIT Osservaprezzi Carburanti (ID ${s.id})`}${s.osm ? ` · <a href="https://www.openstreetmap.org/${esc(s.osm)}" target="_blank" rel="noopener">OpenStreetMap</a>` : ""}</div>`;
