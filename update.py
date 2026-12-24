@@ -32,7 +32,14 @@ UA = "metano-map/1.0 (uso personale)"
 
 URL_ANAG = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
 URL_PREZZI = "https://www.mimit.gov.it/images/exportCSV/prezzo_alle_8.csv"
+URL_PUBLISHED = os.environ.get("METANO_PUBLISHED_STATIONS") or "https://davidechiattelli.github.io/metano/stations.json"
 URL_REG = "https://carburanti.mise.gov.it/ospzApi/registry/servicearea/{}"
+# Download CSV MIMIT: pochi tentativi, timeout per tentativo, tetto complessivo.
+MIMIT_CSV_TIMEOUT = 60
+MIMIT_CSV_ATTEMPTS = 3
+MIMIT_CSV_WAITS = (5, 20)
+MIMIT_CSV_BUDGET_S = 240
+MIMIT_MIN_STATIONS = 1000
 URL_FM_SELF = "https://www.federmetano.it/maps/export/geojson/48/"   # mappa "Distributori metano Self Service"
 FM_PAGE = "https://www.federmetano.it/distributori-metano/distributori-metano-self-service/"
 OVERPASS = ["https://overpass-api.de/api/interpreter",
@@ -42,6 +49,22 @@ OVERPASS = ["https://overpass-api.de/api/interpreter",
 
 def log(*a):
     print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
+
+
+def notice(msg, warning=False):
+    """Log locale e, su GitHub Actions, avviso nel riepilogo del job."""
+    log(msg)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        try:
+            with open(summary, "a") as f:
+                if warning:
+                    f.write("### Avviso aggiornamento MIMIT\n\n")
+                f.write(msg.rstrip() + "\n\n")
+        except OSError:
+            pass
+    if warning and os.environ.get("GITHUB_ACTIONS"):
+        print("::warning::" + " ".join(msg.split()), flush=True)
 
 
 def http_get(url, data=None, timeout=60):
@@ -66,6 +89,10 @@ def save_json(path, obj):
 
 
 # ---------------------------------------------------------------- MIMIT CSV
+class MimitCsvError(Exception):
+    """CSV MIMIT assente, incompleto o non plausibile."""
+
+
 def parse_dt_it(s):
     # "02/12/2026 19:30:08" ora italiana -> ISO senza fuso (Europe/Rome)
     try:
@@ -74,10 +101,60 @@ def parse_dt_it(s):
         return None
 
 
-def fetch_mimit_csv():
-    anag_raw = http_get(URL_ANAG, timeout=120).decode("utf-8", "replace")
-    prezzi_raw = http_get(URL_PREZZI, timeout=120).decode("utf-8", "replace")
-    extraction = anag_raw.splitlines()[0].replace("Estrazione del", "").strip()
+def mimit_paths():
+    return (os.path.join(DATA, "mimit_anagrafica.csv"),
+            os.path.join(DATA, "mimit_prezzi.csv"),
+            os.path.join(DATA, "mimit_last_good.json"))
+
+
+def _decode_csv(raw, label):
+    if not raw:
+        raise MimitCsvError(f"{label}: file vuoto")
+    text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else raw
+    if not text.strip():
+        raise MimitCsvError(f"{label}: file vuoto")
+    head = text.lstrip()[:400].lower()
+    if head.startswith("<!doctype") or head.startswith("<html") or "<html" in head or "<body" in head:
+        raise MimitCsvError(f"{label}: sembra una pagina HTML, non un CSV")
+    return text
+
+
+def validate_anag_csv(raw):
+    text = _decode_csv(raw, "anagrafica")
+    lines = text.splitlines()
+    if len(lines) < 1000:
+        raise MimitCsvError(f"anagrafica: solo {len(lines)} righe, file incompleto")
+    if not lines[0].lower().startswith("estrazione del"):
+        raise MimitCsvError("anagrafica: manca la riga 'Estrazione del'")
+    extraction = lines[0].replace("Estrazione del", "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", extraction):
+        raise MimitCsvError(f"anagrafica: data di estrazione non valida ({extraction!r})")
+    if not lines[1].lower().startswith("idimpianto|"):
+        raise MimitCsvError("anagrafica: intestazione non riconosciuta")
+    if lines[-1].count("|") < 9:
+        raise MimitCsvError("anagrafica: ultima riga incompleta, file probabilmente troncato")
+    return text, extraction
+
+
+def validate_prezzi_csv(raw):
+    text = _decode_csv(raw, "prezzi")
+    lines = text.splitlines()
+    if len(lines) < 1000:
+        raise MimitCsvError(f"prezzi: solo {len(lines)} righe, file incompleto")
+    if not lines[0].lower().startswith("estrazione del"):
+        raise MimitCsvError("prezzi: manca la riga 'Estrazione del'")
+    if "desccarburante" not in lines[1].lower() or "prezzo" not in lines[1].lower():
+        raise MimitCsvError("prezzi: intestazione non riconosciuta")
+    if lines[-1].count("|") < 4:
+        raise MimitCsvError("prezzi: ultima riga incompleta, file probabilmente troncato")
+    if not re.search(r"\|metano\|", text, re.I):
+        raise MimitCsvError("prezzi: nessuna riga metano")
+    return text
+
+
+def parse_mimit_csv(anag_raw, prezzi_raw):
+    anag_raw, extraction = validate_anag_csv(anag_raw)
+    prezzi_raw = validate_prezzi_csv(prezzi_raw)
 
     metano = {}  # id -> {"prices": [...]}
     for row in csv.reader(io.StringIO(prezzi_raw), delimiter="|"):
@@ -117,8 +194,141 @@ def fetch_mimit_csv():
             "lat": lat, "lon": lon,
             "prices_csv": metano[sid],
         }
+    if len(stations) < MIMIT_MIN_STATIONS:
+        raise MimitCsvError(f"solo {len(stations)} impianti con metano, CSV non plausibile")
     log(f"MIMIT CSV: {len(stations)} impianti con metano (estrazione {extraction})")
     return stations, extraction
+
+
+def save_bytes(path, raw):
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(raw if isinstance(raw, (bytes, bytearray)) else raw.encode("utf-8"))
+    os.replace(tmp, path)
+
+
+def save_mimit_last_good(anag_raw, prezzi_raw, extraction):
+    anag_path, prezzi_path, meta_path = mimit_paths()
+    save_bytes(anag_path, anag_raw)
+    save_bytes(prezzi_path, prezzi_raw)
+    save_json(meta_path, {
+        "extraction": extraction,
+        "saved": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "anag_bytes": len(anag_raw),
+        "prezzi_bytes": len(prezzi_raw),
+    })
+
+
+def load_mimit_last_good():
+    anag_path, prezzi_path, meta_path = mimit_paths()
+    try:
+        with open(anag_path, "rb") as f:
+            anag_raw = f.read()
+        with open(prezzi_path, "rb") as f:
+            prezzi_raw = f.read()
+    except OSError:
+        return None
+    try:
+        stations, extraction = parse_mimit_csv(anag_raw, prezzi_raw)
+    except MimitCsvError as e:
+        log("Ultimo CSV MIMIT locale non utilizzabile:", e)
+        return None
+    meta = load_json(meta_path, {})
+    return stations, extraction or meta.get("extraction"), meta
+
+
+def stations_payload_ok(d):
+    return (isinstance(d, dict) and isinstance(d.get("stations"), list)
+            and d.get("count", 0) > MIMIT_MIN_STATIONS
+            and len(d["stations"]) > MIMIT_MIN_STATIONS
+            and d.get("generated") and d.get("mimit_extraction"))
+
+
+def load_published_stations():
+    """Ultimo stations.json buono: prima la cache locale, poi quello gia pubblicato."""
+    local = load_json(os.path.join(DATA, "stations.json"), None)
+    if stations_payload_ok(local):
+        return local, "cache locale"
+    try:
+        raw = http_get(URL_PUBLISHED, timeout=30)
+        published = json.loads(raw.decode("utf-8"))
+    except Exception as e:  # noqa: BLE001 - rete o JSON non valido
+        log("stations.json pubblicato non disponibile:", e)
+        return None, None
+    if stations_payload_ok(published):
+        return published, "sito pubblicato"
+    log("stations.json pubblicato non plausibile")
+    return None, None
+
+
+def download_mimit_csv(url, validator, deadline):
+    last_err = None
+    for attempt in range(1, MIMIT_CSV_ATTEMPTS + 1):
+        remaining = deadline - time.time()
+        if remaining <= 1:
+            last_err = MimitCsvError("tempo massimo per il download MIMIT esaurito")
+            break
+        try:
+            raw = http_get(url, timeout=min(MIMIT_CSV_TIMEOUT, max(5, remaining)))
+            validator(raw)
+            return raw
+        except Exception as e:  # noqa: BLE001 - timeout, HTTP, CSV non valido: si ritenta
+            last_err = e
+            log(f"MIMIT tentativo {attempt}/{MIMIT_CSV_ATTEMPTS} fallito su {url}: {e}")
+            if attempt < MIMIT_CSV_ATTEMPTS:
+                wait = MIMIT_CSV_WAITS[min(attempt - 1, len(MIMIT_CSV_WAITS) - 1)]
+                if time.time() + wait >= deadline:
+                    break
+                time.sleep(wait)
+    raise MimitCsvError(f"{url}: {last_err}")
+
+
+def fetch_mimit_csv():
+    deadline = time.time() + MIMIT_CSV_BUDGET_S
+    anag_raw = download_mimit_csv(URL_ANAG, validate_anag_csv, deadline)
+    prezzi_raw = download_mimit_csv(URL_PREZZI, validate_prezzi_csv, deadline)
+    stations, extraction = parse_mimit_csv(anag_raw, prezzi_raw)
+    save_mimit_last_good(anag_raw, prezzi_raw, extraction)
+    return stations, extraction
+
+
+def load_mimit_or_fallback():
+    """Scarica i CSV MIMIT; se fallisce usa l'ultimo dato buono. Non inventa un elenco vuoto."""
+    try:
+        stations, extraction = fetch_mimit_csv()
+        return {"stations": stations, "extraction": extraction, "fallback": False, "published": None}
+    except Exception as e:  # noqa: BLE001
+        err = e
+        notice(f"Download CSV MIMIT non riuscito: {err}", warning=True)
+
+    last = load_mimit_last_good()
+    if last:
+        stations, extraction, meta = last
+        notice(
+            f"Uso l'ultimo CSV MIMIT buono (estrazione {extraction}"
+            + (f", salvato {meta.get('saved')}" if meta.get("saved") else "")
+            + f"). Motivo: {err}",
+            warning=True)
+        return {"stations": stations, "extraction": extraction, "fallback": True, "published": None}
+
+    published, source = load_published_stations()
+    if published:
+        published = dict(published)
+        published["mimit_fallback"] = True
+        save_json(os.path.join(DATA, "stations.json"), published)
+        notice(
+            f"Nessun CSV MIMIT in cache: ripubblico l'ultimo stations.json buono "
+            f"({source}, estrazione {published.get('mimit_extraction')}, "
+            f"generato {published.get('generated')}, {published.get('count')} impianti). "
+            f"Motivo: {err}",
+            warning=True)
+        return {"stations": None, "extraction": published.get("mimit_extraction"),
+                "fallback": True, "published": published}
+
+    raise SystemExit(
+        "MIMIT irraggiungibile e nessun dato buono precedente: "
+        "interruzione senza pubblicare un elenco vuoto. "
+        f"Motivo: {err}")
 
 
 # ---------------------------------------------------------------- MIMIT registry (orari)
@@ -514,7 +724,7 @@ def apply_federmetano(stations, fm):
 
 
 # ---------------------------------------------------------------- build
-def build(stations, extraction, registry, fm_extra=()):
+def build(stations, extraction, registry, fm_extra=(), mimit_fallback=False):
     out = []
     for sid, s in stations.items():
         reg = registry.get(sid, {})
@@ -590,12 +800,15 @@ def build(stations, extraction, registry, fm_extra=()):
             "warnings": ["Non compare nell'elenco del Ministero: posizione e orari vengono dalla mappa self-service di Federmetano."],
             "osm": None,
         })
-    save_json(os.path.join(DATA, "stations.json"), {
+    payload = {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "mimit_extraction": extraction,
         "count": len(out),
         "stations": out,
-    })
+    }
+    if mimit_fallback:
+        payload["mimit_fallback"] = True
+    save_json(os.path.join(DATA, "stations.json"), payload)
     with_h = sum(1 for x in out if any(h.get("week") for h in x["hours"]))
     with_cng = sum(1 for x in out if any(h["src"] == "osm_cng" for h in x["hours"]))
     log(f"Scritti {len(out)} impianti; con orari: {with_h}; con orari specifici metano: {with_cng}")
@@ -610,14 +823,19 @@ def main():
     ap.add_argument("--fm-max-age-days", type=float, default=3)
     a = ap.parse_args()
     os.makedirs(DATA, exist_ok=True)
-    stations, extraction = fetch_mimit_csv()
+    mimit = load_mimit_or_fallback()
+    if mimit["published"] is not None:
+        # Ripiego sull'ultimo stations.json: non si riscrive generated, cosi l'app
+        # non presenta prezzi vecchi come appena aggiornati.
+        return
+    stations, extraction = mimit["stations"], mimit["extraction"]
     registry = refresh_registry(stations, a.registry_max_age_days, a.registry_limit)
     if not a.skip_osm:
         match_osm(stations, refresh_osm(a.osm_max_age_days))
     else:
         match_osm(stations, load_json(os.path.join(DATA, "osm_cache.json"), {}))
     fm_extra = apply_federmetano(stations, refresh_federmetano(a.fm_max_age_days))
-    build(stations, extraction, registry, fm_extra)
+    build(stations, extraction, registry, fm_extra, mimit_fallback=mimit["fallback"])
 
 
 if __name__ == "__main__":

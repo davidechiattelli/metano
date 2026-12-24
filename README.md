@@ -7,7 +7,7 @@ Mappa dei distributori di metano (CNG) in Italia aperti in questo momento, con o
 ## Come funziona
 
 - `update.py` scarica i dati e scrive `data/stations.json`:
-  - **MIMIT Osservaprezzi Carburanti** (open data): elenco degli impianti che vendono metano, prezzo e data dell'ultima comunicazione;
+  - **MIMIT Osservaprezzi Carburanti** (open data): elenco degli impianti che vendono metano, prezzo e data dell'ultima comunicazione. Il download dei CSV ritenta in caso di errore temporaneo e, se il Ministero resta irraggiungibile, riusa l'ultimo dato buono conservandone la data di estrazione;
   - **API MIMIT** (`ospzApi/registry/servicearea/{id}`): orari dichiarati dal gestore e telefono;
   - **OpenStreetMap** (Overpass): `opening_hours`, in particolare le chiavi specifiche del metano (`opening_hours:fuel:cng`), che hanno la precedenza.
 - `static/` è l'app web (HTML/CSS/JS, mappa MapLibre con OpenFreeMap). Lo stato aperto/chiuso è calcolato nel browser in ora italiana, festivi compresi.

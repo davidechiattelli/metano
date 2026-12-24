@@ -796,8 +796,17 @@ function applyData(data, fromCache) {
     if (selId) state.selected = state.byId.get(selId) || null;
     const gen = new Date(data.generated);
     const when = gen.toLocaleString("it-IT", { timeZone: "Europe/Rome", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-    $("#dataInfo").textContent = `${data.count} distributori di metano. Dati aggiornati il ${when}.`;
-    if (!fromCache && (Date.now() - gen) / 3600000 > 20) toast(`Stai vedendo i dati salvati del ${when}.`, 5000);
+    let info = `${data.count} distributori di metano.`;
+    if (data.mimit_extraction) {
+      const ex = new Date(data.mimit_extraction + "T12:00:00");
+      const exWhen = ex.toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+      info += ` Elenco MIMIT del ${exWhen}.`;
+    }
+    info += ` Pagina aggiornata il ${when}.`;
+    if (data.mimit_fallback) info += " Il Ministero non era raggiungibile: elenco e prezzi vengono dall'ultima estrazione disponibile.";
+    $("#dataInfo").textContent = info;
+    if (!fromCache && data.mimit_fallback) toast("Dati MIMIT dall'ultima estrazione disponibile: il download non è riuscito.", 6000);
+    else if (!fromCache && (Date.now() - gen) / 3600000 > 20) toast(`Stai vedendo i dati salvati del ${when}.`, 5000);
     const autoFit = state.me && !state.centeredOnMe && !location.hash.startsWith("#d");
     if (autoFit) state.followMe = true;   // la lista parla subito di "vicino a te", senza passare da "in quest'area"
     recompute();
