@@ -257,7 +257,7 @@ function distKm(a, b, c, d) {
 const driveMin = km => km * 1.35 / 50 * 60 + 3;   // stima prudente: strade non rettilinee, 50 km/h medi
 
 /* ============================== mappa (MapLibre, disegno su GPU) ============================== */
-const COLORS = { open: "#12a150", soon: "#e08600", self: "#1f3a9e", closed: "#8a929c", unknown: "#8a929c" };
+const COLORS = { open: "#12a150", soon: "#e08600", self: "#1f3a9e", closed: "#8a929c", unknown: "#f0c400" };
 const ATTR = 'Dati <a href="https://carburanti.mise.gov.it" target="_blank">MIMIT</a>';
 const darkMQ = matchMedia("(prefers-color-scheme: dark)");
 const styleCache = {};
@@ -339,8 +339,8 @@ function pillImage(fill, stroke) {
 }
 function addStationLayers() {
   if (map.getSource("st")) return;
-  const pills = { open: [COLORS.open, "#fff"], soon: [COLORS.soon, "#fff"], self: [COLORS.self, "#fff"], closed: [COLORS.closed, "#fff"], unknown: ["#fff", COLORS.unknown],
-    "open-w": [COLORS.open, "#f08c00"], "soon-w": [COLORS.soon, "#f08c00"], "self-w": [COLORS.self, "#f08c00"], "closed-w": [COLORS.closed, "#f08c00"], "unknown-w": ["#fff", "#f08c00"] };
+  const pills = { open: [COLORS.open, "#fff"], soon: [COLORS.soon, "#fff"], self: [COLORS.self, "#fff"], closed: [COLORS.closed, "#fff"], unknown: [COLORS.unknown, "#fff"],
+    "open-w": [COLORS.open, "#f08c00"], "soon-w": [COLORS.soon, "#f08c00"], "self-w": [COLORS.self, "#f08c00"], "closed-w": [COLORS.closed, "#f08c00"], "unknown-w": [COLORS.unknown, "#f08c00"] };
   for (const [k, [f, st]] of Object.entries(pills)) if (!map.hasImage("pill-" + k)) { const p = pillImage(f, st); map.addImage("pill-" + k, p.img, p.opts); }
   map.addSource("st", { type: "geojson", data: geojson() });
   map.addSource("me", { type: "geojson", data: meGeojson() });
@@ -351,20 +351,20 @@ function addStationLayers() {
   // pallini (zoom basso) e punto d'ancoraggio (zoom alto)
   map.addLayer({ id: "st-dot", type: "circle", source: "st", layout: { "circle-sort-key": ["get", "z"] },
     paint: {
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["match", st, "closed", 2.5, 3.5], 9, ["match", st, "closed", 4.5, "unknown", 5, 6.5], 11, ["match", st, "closed", 4.5, "unknown", 5, 6.5], 11.01, 3],
-      "circle-color": ["match", st, "unknown", "#ffffff", ["match", st, "open", COLORS.open, "soon", COLORS.soon, "self", COLORS.self, COLORS.closed]],
-      "circle-stroke-color": ["case", ["==", ["get", "w"], 1], "#f08c00", ["match", st, "unknown", COLORS.unknown, "#ffffff"]],
-      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 9, ["match", st, "unknown", 2.5, 2], 11.01, 1.5],
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["match", st, "closed", 2.5, 3.5], 9, ["match", st, "closed", 4.5, 6.5], 11, ["match", st, "closed", 4.5, 6.5], 11.01, 3],
+      "circle-color": ["match", st, "open", COLORS.open, "soon", COLORS.soon, "self", COLORS.self, "unknown", COLORS.unknown, COLORS.closed],
+      "circle-stroke-color": ["case", ["==", ["get", "w"], 1], "#f08c00", "#ffffff"],
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 9, 2, 11.01, 1.5],
       "circle-opacity": ["match", st, "closed", .85, 1], "circle-stroke-opacity": ["match", st, "closed", .85, 1],
     } });
   // pillole col prezzo (zoom alto)
   map.addLayer({ id: "st-pill", type: "symbol", source: "st", minzoom: 11,
     layout: {
-      "symbol-sort-key": ["-", 0, ["get", "z"]], "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 13,
+      "symbol-sort-key": ["get", "z"], "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 13,
       "text-anchor": "bottom", "text-offset": [0, -0.85], "icon-image": ["concat", "pill-", st, ["case", ["==", ["get", "w"], 1], "-w", ""]],
       "icon-text-fit": "both", "text-allow-overlap": true, "icon-allow-overlap": true, "text-ignore-placement": true, "icon-ignore-placement": true,
     },
-    paint: { "text-color": ["match", st, "unknown", "#3d444d", "#ffffff"] } });
+    paint: { "text-color": ["match", st, "unknown", "#2f2800", "#ffffff"] } });
   // la mia posizione
   map.addLayer({ id: "me-acc", type: "circle", source: "me", paint: { "circle-color": "#1f5eff", "circle-opacity": state.me ? .12 : 0,
     "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 0, 0, 20, ["/", ["get", "acc"], 0.075]] } });
@@ -382,8 +382,9 @@ map.on("idle", onIdle);
 setTimeout(() => tryReveal(true), 6000);   // mai una mappa vuota troppo a lungo
 
 // in modalità viaggio la mappa mostra solo le soste del percorso
-const visible = s => state.tripIds ? state.tripIds.has(s.id) : s === state.selected || state.mode === "all" || isAvail(s);
+function visible(s) { return state.tripIds ? state.tripIds.has(s.id) : s === state.selected || state.mode === "all" || isAvail(s); }
 const ZK = { open: 5, soon: 4, self: 3, unknown: 2, closed: 1 };
+function mapZ(st) { return ZK[st] || 0; }
 function geojson() {
   if (!state.data) return { type: "FeatureCollection", features: [] };
   return { type: "FeatureCollection", features: state.data.stations.filter(visible).map(s => ({
@@ -557,8 +558,38 @@ function refPoint() {
   if (state.me && (distKm(c.lat, c.lng, state.me.lat, state.me.lng) < 12 || map.getZoom() < 8)) return { p: state.me, me: true };
   return { p: c, me: false };
 }
-const isOpen = s => s._r.st === "open" || s._r.st === "soon";
-const isAvail = s => isOpen(s) || s._r.st === "self";   // "Aperti ora" mostra anche i self-service da verificare
+function isOpen(s) { return s._r.st === "open" || s._r.st === "soon"; }
+function isUnknown(s) { return s._r.st === "unknown"; }
+// "Aperti ora" mostra anche i self-service da verificare e chi non ha comunicato l'orario
+function isAvail(s) { return isOpen(s) || s._r.st === "self" || isUnknown(s); }
+function countKinds(stations) {
+  return {
+    nOpen: stations.filter(isOpen).length,
+    nSelf: stations.filter(s => s._r.st === "self").length,
+    nUnk: stations.filter(isUnknown).length,
+  };
+}
+function openSummary(nOpen, nSelf, nUnk, where) {
+  const bits = [`${nOpen} ${nOpen === 1 ? "aperto" : "aperti"}`];
+  if (nSelf) bits.push(`${nSelf} self-service`);
+  if (nUnk) bits.push(`${nUnk} con orario non comunicato`);
+  return bits.join(" + ") + (where ? " " + where : "");
+}
+function italySummary(nOpen, nSelf, nUnk) {
+  let t = `${nOpen} ${nOpen === 1 ? "aperto" : "aperti"} in Italia`;
+  if (nSelf) t += ` + ${nSelf} self-service`;
+  if (nUnk) t += ` + ${nUnk} senza orario`;
+  return t;
+}
+function listTitleText(mode, me) {
+  if (mode === "open") return me ? "Vicino a te" : "In quest'area";
+  return me ? "Distributori vicino a te" : "Distributori in quest'area";
+}
+function emptyListHtml(mode) {
+  if (mode === "open")
+    return `<li class="empty"><b>Nessun distributore aperto o con orario non comunicato qui vicino</b>Allarga la mappa o passa a Tutti per vedere anche i chiusi.</li>`;
+  return `<li class="empty"><b>Nessun distributore qui vicino</b>Allarga la mappa o cerca un altro luogo.</li>`;
+}
 let lastListKey = null;
 /* la lista entra in dissolvenza solo quando cambia davvero (titolo diverso); gli aggiornamenti successivi restano fermi */
 function animateList(key) {
@@ -580,8 +611,8 @@ function renderList() {
   const el = $("#cards");
   if (!state.me && map.getZoom() < 8) {
     $("#listTitle").textContent = "Metano aperto adesso";
-    const nS = state.data.stations.filter(s => s._r.st === "self").length;
-    $("#listSub").textContent = `${state.data.stations.filter(isOpen).length} distributori aperti in Italia${nS ? ` + ${nS} self-service` : ""}`;
+    const nat = countKinds(state.data.stations);
+    $("#listSub").textContent = italySummary(nat.nOpen, nat.nSelf, nat.nUnk);
     el.innerHTML = `<li class="empty"><b>Dove sei?</b>Attiva la posizione o cerca un luogo per vedere i distributori più vicini.
       <div style="margin-top:12px"><button class="btn primary small" data-locate>Usa la mia posizione</button></div></li>`;
     animateList("where");
@@ -590,8 +621,7 @@ function renderList() {
   const { p, me } = refPoint();
   const all = state.data.stations.map(s => [distKm(p.lat, p.lng, s.lat, s.lon), s]);
   const near = all.filter(([d]) => d <= NEAR_KM);
-  const nOpen = near.filter(([, s]) => isOpen(s)).length, nUnk = near.filter(([, s]) => s._r.st === "unknown").length;
-  const nSelf = near.filter(([, s]) => s._r.st === "self").length;
+  const { nOpen, nSelf, nUnk } = countKinds(near.map(([, s]) => s));
   let rows = all.filter(([, s]) => state.mode === "all" || isAvail(s));
   if (state.sort === "price") {
     let r = rows.filter(([d, s]) => d <= NEAR_KM && s.price);
@@ -599,12 +629,10 @@ function renderList() {
     rows = r.sort((a, b) => curPrice(a[1]) - curPrice(b[1]) || a[0] - b[0]);
   } else rows.sort((a, b) => a[0] - b[0]);
   rows = rows.slice(0, LIST_MAX);
-  $("#listTitle").textContent = state.mode === "open" ? (me ? "Aperti ora vicino a te" : "Aperti ora in quest'area") : (me ? "Distributori vicino a te" : "Distributori in quest'area");
-  $("#listSub").textContent = `${nOpen} ${nOpen === 1 ? "aperto" : "aperti"}${nSelf ? ` + ${nSelf} self-service` : ""} entro ${NEAR_KM} km`;
+  $("#listTitle").textContent = listTitleText(state.mode, me);
+  $("#listSub").textContent = openSummary(nOpen, nSelf, nUnk, `entro ${NEAR_KM} km`);
   let html = rows.map(([d, s]) => cardHtml(s, d)).join("");
-  if (!rows.length) html = `<li class="empty"><b>Nessun distributore aperto qui vicino</b>Allarga la mappa o mostra anche quelli senza orario.</li>`;
-  if (state.mode === "open" && nUnk) html += `<li class="empty" style="padding-top:14px">${nUnk === 1 ? "Un distributore" : nUnk + " distributori"} entro ${NEAR_KM} km ${nUnk === 1 ? "non ha" : "non hanno"} comunicato l'orario.
-    <button class="btn small more" data-show-all>Mostra anche questi</button></li>`;
+  if (!rows.length) html = emptyListHtml(state.mode);
   el.innerHTML = html;
   animateList($("#listTitle").textContent);
 }
@@ -618,7 +646,6 @@ function cardHtml(s, d) {
   </li>`;
 }
 $("#cards").addEventListener("click", e => {
-  if (e.target.closest("[data-show-all]")) { setMode("all"); return; }
   if (e.target.closest("[data-locate]")) { startLocating(true); return; }
   const c = e.target.closest(".card"); if (c) openDetail(+c.dataset.id);
 });

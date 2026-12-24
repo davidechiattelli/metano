@@ -317,7 +317,7 @@ function tripFormHtml() {
   const full = localStorage.getItem("tripFull") || "";
   return `<div class="dt-head"><button class="icon-btn back" data-trip-close aria-label="Torna all'elenco">${IC.back}</button>
     <h2>Viaggio con soste metano <span class="beta">Beta</span></h2><button class="icon-btn" data-trip-close aria-label="Chiudi">${IC.close}</button></div>
-    <p class="dt-sub">Ti dico dove fare il pieno lungo la strada, solo dove è aperto quando ci arrivi.</p>
+    <p class="dt-sub">Ti dico dove fare il pieno lungo la strada. Preferisco i distributori aperti quando ci arrivi; se l'orario non è comunicato, lo segnalo in giallo.</p>
     <p class="beta-note">Funzione in prova: controlla le soste prima di partire e segnalaci se qualcosa non torna.</p>
     <form id="tripForm" class="tp-form" autocomplete="off">
       ${placeField("tpFrom", "Partenza", "La mia posizione")}
@@ -483,7 +483,7 @@ function renderTripResult() {
   h += `<ol class="tp-steps"><li class="tp-a"><i>A</i><div><b>${esc(p.from.name || "Partenza")}</b><small>Parti ${p.start > Date.now() + 5 * 60000 ? `${fmtEta(new Date(p.start)).replace(/(\d\d:\d\d)$/, "alle $1")} ` : "adesso "}con ${Math.round(p.rangeNow)} km di autonomia</small></div></li>`;
   st.forEach((x, i) => {
     const r = x.r;
-    h += `<li class="tp-stop" data-id="${x.s.id}"><i>${i + 1}</i><div>
+    h += `<li class="tp-stop ${r.st}" data-id="${x.s.id}"><i>${i + 1}</i><div>
       <b>${esc(stationTitle(x.s))}${x.s.type === "Autostradale" ? ' <span class="tag">Autostrada</span>' : ""}</b>
       <small>${esc(stationAddress(x.s))}</small>
       <small>Km ${Math.round(x.km)} · arrivi alle ${fmtEta(x.eta)} con ~${Math.max(0, Math.round(x.arriveRange))} km${x.detour > 0.8 ? ` · fuori strada, +${fmtKm(x.detour)} tra andata e ritorno` : " · sul percorso"}</small>
@@ -492,7 +492,7 @@ function renderTripResult() {
   });
   if (p.via) h += `<li class="tp-via"><i>·</i><div><b>Punto di passaggio</b><small>Nel navigatore compare come tappa: serve a restare su questo percorso invece del più veloce.</small></div></li>`;
   h += `<li class="tp-b"><i>B</i><div><b>${esc(p.to.name)}</b><small>Arrivi alle ${fmtEta(p.arrive.eta)} con ~${Math.max(0, Math.round(p.arrive.range))} km di autonomia</small></div></li></ol>`;
-  h += `<p class="note">Il navigatore riceve partenza, soste e destinazione già in ordine: tocca Avvia. Le soste sono scelte tra i distributori aperti all'ora in cui ci arrivi, con una riserva di ${Math.round(p.reserve)} km. Tempi senza traffico: il navigatore li aggiorna.${st.length && isIOS ? " Su iPhone le tappe multiple richiedono iOS 18.4 o successivo." : ""}</p>`;
+  h += `<p class="note">Il navigatore riceve partenza, soste e destinazione già in ordine: tocca Avvia. Le soste sono scelte tra i distributori aperti all'ora in cui ci arrivi, con una riserva di ${Math.round(p.reserve)} km. Se una sosta ha l'orario non comunicato, compare in giallo: non è data per aperta. Tempi senza traffico: il navigatore li aggiorna.${st.length && isIOS ? " Su iPhone le tappe multiple richiedono iOS 18.4 o successivo." : ""}</p>`;
   const head = `<div class="tp-head"><div><b>${esc(p.from.name || "Partenza")} → ${esc(p.to.name)}</b>
     <small>${p.start > Date.now() + 5 * 60000 ? `Partenza ${fmtEta(new Date(p.start))} · ` : ""}${Math.round(p.rangeNow)} km di autonomia · ${Math.round(p.rangeFull)} km con il pieno</small></div>
     <button class="btn small" type="button" data-trip-edit>Modifica</button></div>`;
@@ -531,7 +531,7 @@ function drawTrip(fit = true) {
     trip.markers.push(new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map));
   };
   mk(p.from.lat, p.from.lon, "A", "a");
-  p.stops.forEach((x, i) => mk(x.s.lat, x.s.lon, String(i + 1), "s"));
+  p.stops.forEach((x, i) => mk(x.s.lat, x.s.lon, String(i + 1), "s " + (x.r && x.r.st ? x.r.st : "")));
   mk(p.to.lat, p.to.lon, "B", "b");
   setSnap("half"); state.followMe = false;   // la posizione non deve riportare la mappa su di te
   if (!fit) { if (!trip.savedMaxBounds) trip.savedMaxBounds = map.getMaxBounds(); map.setMaxBounds(null); return; }
