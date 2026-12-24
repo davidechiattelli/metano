@@ -133,7 +133,7 @@ test("riepilogo non chiama aperti quelli senza orario", () => {
   const text = app.openSummary(8, 1, 11, "entro 30 km");
   assert.equal(text, "8 aperti + 1 self-service + 11 con orario non comunicato entro 30 km");
   assert.equal(app.openSummary(1, 0, 1, ""), "1 aperto + 1 con orario non comunicato");
-  assert.equal(app.italySummary(508, 0, 826), "508 distributori aperti in Italia + 826 senza orario");
+  assert.equal(app.italySummary(508, 0, 826), "508 aperti in Italia + 826 senza orario");
   assert.ok(!app.italySummary(508, 2, 826).includes("828 aperti"));
   assert.ok(app.italySummary(166, 66, 1279).includes("1279 senza orario"));
   assert.ok(!app.italySummary(166, 66, 1279).includes("1279 aperti"));

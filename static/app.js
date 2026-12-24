@@ -557,7 +557,7 @@ function openSummary(nOpen, nSelf, nUnk, where) {
   return bits.join(" + ") + (where ? " " + where : "");
 }
 function italySummary(nOpen, nSelf, nUnk) {
-  let t = `${nOpen} ${nOpen === 1 ? "distributore aperto" : "distributori aperti"} in Italia`;
+  let t = `${nOpen} ${nOpen === 1 ? "aperto" : "aperti"} in Italia`;
   if (nSelf) t += ` + ${nSelf} self-service`;
   if (nUnk) t += ` + ${nUnk} senza orario`;
   return t;
