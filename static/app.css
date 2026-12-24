@@ -3,7 +3,7 @@
   --bg: #ffffff; --bg2: #f3f5f7; --fg: #111418; --fg2: #5b6470; --line: #e4e7eb;
   --primary: #1f5eff; --primary-fg: #fff;
   --open: #12a150; --open-bg: #e3f6ea; --soon: #e08600; --soon-bg: #fff2dc;
-  --closed: #8a929c; --closed-bg: #eef0f2; --unknown: #8a929c; --warn: #f08c00;
+  --closed: #8a929c; --closed-bg: #eef0f2; --unknown: #7a5b00; --unknown-bg: #fff3b0; --unknown-map: #f0c400; --warn: #f08c00;
   --self: #1f3a9e; --self-bg: #e3e9fb;
   --danger: #d6453d;
   --shadow: 0 2px 10px rgba(16, 24, 40, .14), 0 1px 3px rgba(16, 24, 40, .08);
@@ -17,7 +17,7 @@
   :root {
     --bg: #171a1f; --bg2: #22262d; --fg: #eef1f4; --fg2: #9aa3ad; --line: #2c313a;
     --primary: #5b8cff; --open: #2fc46c; --open-bg: #143523; --soon: #ffa629; --soon-bg: #3a2a10;
-    --closed: #7d8590; --closed-bg: #262a31; --unknown: #7d8590;
+    --closed: #7d8590; --closed-bg: #262a31; --unknown: #f0d24a; --unknown-bg: #3d3410; --unknown-map: #f0cc2e;
     --self: #8fa8ff; --self-bg: #18234d;
     --shadow: 0 2px 12px rgba(0, 0, 0, .5);
   }
@@ -95,8 +95,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pill.soon { color: var(--soon); background: var(--soon-bg); }
 .pill.closed { color: var(--closed); background: var(--closed-bg); }
 .pill.self { color: var(--self); background: var(--self-bg); }
-.pill.unknown { color: var(--fg2); background: var(--bg2); }
-.pill.unknown::before { background: none; border: 2px solid currentColor; width: 5px; height: 5px; }
+.pill.unknown { color: var(--unknown); background: var(--unknown-bg); }
 .flag { font-size: 12.5px; color: var(--warn); font-weight: 600; }
 .tag { font-size: 12px; color: var(--fg2); background: var(--bg2); padding: 2px 8px; border-radius: 10px; }
 .empty { text-align: center; padding: 22px 8px; color: var(--fg2); }
@@ -113,7 +112,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dt-status.soon { background: var(--soon-bg); color: var(--soon); }
 .dt-status.closed { background: var(--closed-bg); color: var(--fg2); }
 .dt-status.self { background: var(--self-bg); color: var(--self); }
-.dt-status.unknown { background: var(--bg2); color: var(--fg2); }
+.dt-status.unknown { background: var(--unknown-bg); color: var(--unknown); }
 .dt-status b { display: block; font-size: 17px; }
 .dt-status span { font-size: 14px; color: var(--fg); opacity: .85; }
 .dt-price { text-align: right; flex: none; color: var(--fg); }
@@ -161,7 +160,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .lg { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); flex: none; }
 .lg.open { background: var(--open); } .lg.soon { background: var(--soon); } .lg.closed { background: var(--closed); }
 .lg.self { background: var(--self); }
-.lg.unknown { background: #fff; border: 3px solid var(--unknown); box-shadow: none; }
+.lg.unknown { background: var(--unknown-map); }
 .lg.warn { background: var(--bg); box-shadow: none; outline: 2px solid var(--warn); }
 .dlg form { margin-top: 18px; }
 
@@ -242,6 +241,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .tp-steps li > i { flex: none; width: 33px; height: 33px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700;
   background: var(--primary); color: #fff; border: 3px solid var(--bg); }
 .tp-steps li.tp-stop > i { background: var(--open); }
+.tp-steps li.tp-stop.soon > i { background: var(--soon); }
+.tp-steps li.tp-stop.self > i { background: var(--self); }
+.tp-steps li.tp-stop.unknown > i { background: var(--unknown-map); color: #2f2800; }
 .tp-steps li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tp-steps small { color: var(--fg2); font-size: 13px; }
 .tp-steps .pill { align-self: flex-start; margin-top: 4px; }
@@ -252,6 +254,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .tp-go .btn:not(.primary) { background: var(--bg2); color: var(--fg); }
 .tp-mk { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 700 14px/1 -apple-system, system-ui, sans-serif;
   color: #fff; background: var(--open); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.tp-mk.soon { background: var(--soon); }
+.tp-mk.self { background: var(--self); }
+.tp-mk.unknown { background: var(--unknown-map); color: #2f2800; }
 .tp-mk.a, .tp-mk.b { background: #1f5eff; }
 .tp-head { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .tp-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }

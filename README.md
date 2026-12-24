@@ -32,4 +32,4 @@ Come per qualsiasi sito, questi servizi vedono anche l’indirizzo IP del dispos
 
 ## Limiti dei dati
 
-Gli orari del Ministero e di OpenStreetMap sono spesso quelli dell’impianto: l’erogazione del metano può avere orari più ridotti. Dove Federmetano pubblica gli orari del self, sono usati quelli. Molti gestori non comunicano gli orari (sono mostrati come «orario non comunicato»). Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.
+Gli orari del Ministero e di OpenStreetMap sono spesso quelli dell’impianto: l’erogazione del metano può avere orari più ridotti. Dove Federmetano pubblica gli orari del self, sono usati quelli. Molti gestori non comunicano gli orari: sono mostrati in giallo come «orario non comunicato», restano visibili con «Aperti ora» e non sono conteggiati come aperti. Il nome dell’impianto non viene usato per indovinare l’orario. Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.
