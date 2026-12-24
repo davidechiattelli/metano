@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ripristina la cache dei dati (orari MIMIT, OpenStreetMap)
+      - name: Ripristina la cache dei dati (CSV MIMIT, orari, OpenStreetMap)
         uses: actions/cache/restore@v4
         with:
           path: data
@@ -32,6 +32,8 @@ jobs:
 
       - name: Scarica e prepara i dati
         run: python3 update.py --registry-limit 500
+        # Se MIMIT non risponde, update.py riusa l'ultimo dato buono e scrive un avviso in GITHUB_STEP_SUMMARY.
+        # Senza alcun dato precedente esce con errore e il sito non viene ripubblicato.
 
       - name: Salva la cache dei dati
         if: always()
