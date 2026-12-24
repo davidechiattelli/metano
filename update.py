@@ -129,6 +129,18 @@ def hhmm(s):
     return int(m.group(1)) * 60 + int(m.group(2)) if m else None
 
 
+def norm_interval(a, b):
+    """Intervallo in minuti. Se la chiusura e' prima dell'apertura, prosegue dopo mezzanotte (b > 1440).
+    None se apertura e chiusura coincidono: il dato e' ambiguo e non va trattato come aperto."""
+    if a is None or b is None:
+        return None
+    if a == b:
+        return None
+    if b < a:
+        b += 1440
+    return [a, b]
+
+
 def mimit_week(orari):
     """Normalizza orariapertura MIMIT -> {"days": {"1".."8": [[from,to],...] | "closed" | None}, "h24": bool}.
     None = giorno non comunicato. 1=lunedi ... 7=domenica, 8=festivi."""
@@ -146,18 +158,26 @@ def mimit_week(orari):
         if o.get("flagH24"):
             days[d] = [[0, 1440]]; any_info = True
             continue
-        iv = []
+        iv, ambiguous = [], False
         if o.get("flagOrarioContinuato"):
             a, b = hhmm(o.get("oraAperturaOrarioContinuato")), hhmm(o.get("oraChiusuraOrarioContinuato"))
-            if a is not None and b is not None:
-                iv.append([a, b])
+            n = norm_interval(a, b)
+            if n:
+                iv.append(n)
+            elif a is not None and b is not None:
+                ambiguous = True
         else:
             for ka, kb in (("oraAperturaMattina", "oraChiusuraMattina"),
                            ("oraAperturaPomeriggio", "oraChiusuraPomeriggio")):
                 a, b = hhmm(o.get(ka)), hhmm(o.get(kb))
-                if a is not None and b is not None:
-                    iv.append([a, b])
-        if iv:
+                n = norm_interval(a, b)
+                if n:
+                    iv.append(n)
+                elif a is not None and b is not None:
+                    ambiguous = True
+        if ambiguous:
+            days[d] = None
+        elif iv:
             days[d] = iv; any_info = True
         else:
             days[d] = None
@@ -288,15 +308,20 @@ def parse_osm_hours(s):
             val = "closed"
         else:
             val = []
+            ambiguous = False
             for t in spec.split(","):
                 tm = re.match(r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$", t.strip())
                 if not tm:
                     return None
                 a = int(tm.group(1)) * 60 + int(tm.group(2))
                 b = int(tm.group(3)) * 60 + int(tm.group(4))
-                if b <= a:
-                    b += 1440 if b < a else 0
-                val.append([a, min(b, 1440)] if b <= 1440 else [a, 1440])
+                n = norm_interval(a, b)
+                if n is None:
+                    ambiguous = True
+                    break
+                val.append(n)
+            if ambiguous:
+                val = None
         for d in targets:
             days[str(d)] = val
     return {"days": days} if days else None

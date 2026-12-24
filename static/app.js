@@ -43,16 +43,54 @@ function isHoliday(t) {
 }
 
 /* ============================== orari e stato ============================== */
-const hm = m => m >= 1440 ? "24:00" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const hm = m => {
+  if (m === 1440 || (m > 1440 && m % 1440 === 0)) return "24:00";
+  const x = ((m % 1440) + 1440) % 1440;
+  return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
+};
 function dayValue(week, wd, holiday) {
   if (holiday && week.days["8"] != null) return week.days["8"];
   return week.days[String(wd)];
 }
+function usableIntervals(v) {
+  return Array.isArray(v) ? v.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a) : [];
+}
 function describeDay(v) {
   if (v == null) return "Non comunicato";
   if (v === "closed") return "Chiuso";
-  if (v.length === 1 && v[0][0] === 0 && v[0][1] >= 1440) return "24 ore";
-  return v.map(([a, b]) => `${hm(a)}–${hm(b)}`).join("  ·  ");
+  const iv = usableIntervals(v);
+  if (!iv.length) return "Non comunicato";
+  if (iv.length === 1 && iv[0][0] === 0 && iv[0][1] === 1440) return "24 ore";
+  return iv.map(([a, b]) => `${hm(a)}–${hm(b)}`).join("  ·  ");
+}
+function prevDay(t) {
+  const dt = new Date(Date.UTC(t.y, t.m - 1, t.d - 1));
+  return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), wd: t.wd === 1 ? 7 : t.wd - 1, min: t.min };
+}
+/* fascia del giorno precedente che sconfina dopo mezzanotte, es. 18:00-26:00 ancora aperta alle 01:00 */
+function overnightSpill(week, t) {
+  if (!week || !week.days) return null;
+  const y = prevDay(t), v = dayValue(week, y.wd, isHoliday(y));
+  for (const [, b] of usableIntervals(v)) {
+    if (b > 1440 && t.min < b - 1440) return { close: b, left: (b - 1440) - t.min };
+  }
+  return null;
+}
+function todayHit(week, t, hol) {
+  const v = dayValue(week, t.wd, hol);
+  for (const [a, b] of usableIntervals(v)) {
+    if (t.min >= a && t.min < Math.min(b, 1440)) return { close: b, left: b - t.min, v };
+  }
+  return { close: null, left: null, v };
+}
+function openAt(week, t, hol) {
+  if (overnightSpill(week, t)) return true;
+  const v = dayValue(week, t.wd, hol);
+  if (v === "closed") return false;
+  if (v == null || !Array.isArray(v)) return null;
+  const iv = usableIntervals(v);
+  if (!iv.length) return null;
+  return iv.some(([a, b]) => t.min >= a && t.min < Math.min(b, 1440));
 }
 // prezzo valido adesso: se il distributore e' aperto solo in self-service vale il prezzo self
 function curPrice(s) {
@@ -71,7 +109,8 @@ function priceAgeDays(s) {
 function nextOpening(week, t) {
   for (let i = 1; i <= 7; i++) {
     const wd = ((t.wd - 1 + i) % 7) + 1, v = week.days[String(wd)];
-    if (Array.isArray(v) && v.length) return `${i === 1 ? "Riapre domani" : "Riapre " + DAY[wd].toLowerCase()} alle ${hm(v[0][0])}`;
+    const iv = usableIntervals(v);
+    if (iv.length) return `${i === 1 ? "Riapre domani" : "Riapre " + DAY[wd].toLowerCase()} alle ${hm(iv[0][0])}`;
   }
   return "";
 }
@@ -83,8 +122,8 @@ function stationStatus(s, t) {
   const r = baseStatus(s, t);
   if (r.src && r.src.src === "self") {
     if (r.st === "open" || r.st === "soon") {
-      const un = r.src.week.unattended && dayValue({ days: r.src.week.unattended }, t.wd, isHoliday(t));
-      const unNow = Array.isArray(un) && un.some(([a, b]) => t.min >= a && t.min < b);
+      const unWeek = r.src.week.unattended ? { days: r.src.week.unattended } : null;
+      const unNow = !!(unWeek && openAt(unWeek, t, isHoliday(t)));
       r.head = r.head.replace(/^Aperto/, "Self-service aperto").replace(/^Chiude/, "Self-service: chiude");
       r.short = "Self · " + r.short.charAt(0).toLowerCase() + r.short.slice(1);
       if (unNow) r.detail += " · ora senza personale";
@@ -106,28 +145,30 @@ function baseStatus(s, t) {
   if (age !== null && age > STALE_DAYS)
     warns.push(`Il prezzo del metano non viene aggiornato da ${Math.round(age)} giorni: l'erogazione potrebbe essere sospesa.`);
   const srcs = s.hours.filter(h => h.week), src = srcs[0] || null, hol = isHoliday(t);
-  const openBy = h => {
-    const v = dayValue(h.week, t.wd, hol);
-    return Array.isArray(v) ? v.some(([a, b]) => t.min >= a && t.min < b) : v === "closed" ? false : null;
-  };
+  const openBy = h => openAt(h.week, t, hol);
   // il self-service ha orari propri (spesso h24): non va confrontato con l'orario dell'impianto
   const verdicts = srcs.filter(h => h.src !== "self").map(h => [h, openBy(h)]).filter(([, v]) => v !== null);
   if (verdicts.length > 1 && verdicts.some(([, v]) => v !== verdicts[0][1]))
     warns.push("Le fonti non concordano: " + verdicts.map(([h, v]) => `${SRC_NAME[h.src] || h.src} lo dà ${v ? "aperto" : "chiuso"}`).join(", ") + ".");
   const R = (st, head, detail, short, extra = {}) => ({ st, head, detail, short, warns, src, ...extra });
   if (!src) return R("unknown", "Orario non comunicato", "Il gestore non ha pubblicato gli orari", "Orario non comunicato");
+  const spill = overnightSpill(src.week, t);
+  const hit = todayHit(src.week, t, hol);
+  const openHit = spill || (hit.close != null ? hit : null);
+  if (openHit) {
+    const todayIv = usableIntervals(hit.v);
+    if (!spill && todayIv.length === 1 && todayIv[0][0] === 0 && todayIv[0][1] === 1440)
+      return R("open", "Aperto 24 ore", "Aperto tutto il giorno", "Aperto 24 ore", { closesIn: Infinity });
+    const left = openHit.left, close = openHit.close;
+    if (left <= SOON_MIN) return R("soon", `Chiude tra ${left} min`, `Chiude alle ${hm(close)}`, `Chiude tra ${left} min`, { closesIn: left });
+    return R("open", "Aperto ora", `Chiude alle ${hm(close)}`, `Aperto · chiude alle ${hm(close)}`, { closesIn: left });
+  }
   const today = dayValue(src.week, t.wd, hol);
   if (today == null) return R("unknown", "Orario di oggi non comunicato", hol ? "Orario dei festivi non comunicato" : "Il gestore non ha pubblicato l'orario di oggi", "Orario non comunicato");
   if (today === "closed") { const n = nextOpening(src.week, t); return R("closed", "Chiuso oggi", n, n ? "Chiuso · " + n.toLowerCase() : "Chiuso oggi"); }
-  for (const [a, b] of today) {
-    if (t.min >= a && t.min < b) {
-      if (a === 0 && b >= 1440) return R("open", "Aperto 24 ore", "Aperto tutto il giorno", "Aperto 24 ore", { closesIn: Infinity });
-      const left = b - t.min;
-      if (left <= SOON_MIN) return R("soon", `Chiude tra ${left} min`, `Chiude alle ${hm(b)}`, `Chiude tra ${left} min`, { closesIn: left });
-      return R("open", "Aperto ora", `Chiude alle ${hm(b)}`, `Aperto · chiude alle ${hm(b)}`, { closesIn: left });
-    }
-  }
-  const later = today.find(([a]) => a > t.min);
+  const todayIv = usableIntervals(today);
+  if (!todayIv.length) return R("unknown", "Orario non comunicato", "L'orario pubblicato non è interpretabile", "Orario non comunicato");
+  const later = todayIv.find(([a]) => a > t.min);
   if (later) return R("closed", "Chiuso ora", `Apre alle ${hm(later[0])}`, `Chiuso · apre alle ${hm(later[0])}`);
   const n = nextOpening(src.week, t);
   return R("closed", "Chiuso ora", n, n ? "Chiuso · " + n.toLowerCase() : "Chiuso");
