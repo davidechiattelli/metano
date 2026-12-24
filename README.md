@@ -1,6 +1,6 @@
 # Metanow
 
-Mappa dei distributori di metano (CNG) in Italia aperti in questo momento, con orari e prezzo.
+Mappa dei distributori di metano (CNG) in Italia aperti in questo momento, con orari e prezzo. C’è anche **Viaggio**, in beta: propone le soste per il pieno lungo un percorso.
 
 **App:** https://davidechiattelli.github.io/metano/ (si può installare: «Aggiungi a schermata Home»)
 
@@ -9,10 +9,27 @@ Mappa dei distributori di metano (CNG) in Italia aperti in questo momento, con o
 - `update.py` scarica i dati e scrive `data/stations.json`:
   - **MIMIT Osservaprezzi Carburanti** (open data): elenco degli impianti che vendono metano, prezzo e data dell'ultima comunicazione;
   - **API MIMIT** (`ospzApi/registry/servicearea/{id}`): orari dichiarati dal gestore e telefono;
-  - **OpenStreetMap** (Overpass): `opening_hours`, in particolare le chiavi specifiche del metano (`opening_hours:fuel:cng`), che hanno la precedenza.
-- `static/` è l'app web (HTML/CSS/JS, mappa MapLibre con OpenFreeMap). Lo stato aperto/chiuso è calcolato nel browser in ora italiana, festivi compresi.
+  - **OpenStreetMap** (Overpass): orari dell’impianto e, quando ci sono, orari specifici del metano;
+  - **Federmetano**, mappa dei distributori self-service ([pagina](https://www.federmetano.it/distributori-metano/distributori-metano-self-service/)): orari del metano self, spesso anche di notte. Se un impianto self non è nell’elenco del Ministero, viene aggiunto lo stesso.
+- Per dire se un distributore è aperto, l’app usa il primo orario disponibile in quest’ordine: Federmetano (self), orari del metano su OpenStreetMap, orari del Ministero, orari generici su OpenStreetMap.
+- `static/` è l’app web (HTML/CSS/JS, mappa MapLibre). Lo stato aperto/chiuso è calcolato nel browser in ora italiana, festivi compresi.
 - Il workflow `.github/workflows/pubblica.yml` aggiorna i dati tre volte al giorno e pubblica su GitHub Pages.
+
+## Viaggio (beta)
+
+Indichi partenza (o la tua posizione), destinazione, quanti chilometri puoi fare adesso e con il pieno. Puoi anche scegliere l’orario di partenza. L’app calcola il percorso e propone i distributori aperti all’ora in cui ci arrivi, lasciando una riserva. Poi puoi aprire le tappe in Google Maps o Mappe di Apple. È una funzione in prova: conviene controllare le soste prima di partire.
+
+## Servizi esterni usati dall’app
+
+L’app gira nel browser. Per funzionare chiede alcune cose a servizi esterni:
+
+- **[OpenFreeMap](https://openfreemap.org/)**: disegna la mappa. Il browser scarica lo stile e i riquadri della zona che stai guardando.
+- **Photon** (Komoot): cerca un luogo. Riceve il testo scritto e, per ordinare i risultati, la posizione approssimativa della mappa oppure, in Viaggio, la tua posizione se l’hai attivata.
+- **OSRM** (server pubblici su dati OpenStreetMap): in Viaggio calcola il percorso in auto. Riceve le coordinate di partenza, destinazione e soste.
+- **Valhalla**: entra in gioco solo se OSRM non risponde. Riceve le stesse coordinate.
+
+Come per qualsiasi sito, questi servizi vedono anche l’indirizzo IP del dispositivo. La posizione precisa resta sul telefono, salvo quando la usi come partenza di un viaggio o per centrare la ricerca. Indicazioni e avvio del viaggio aprono Google Maps o Mappe di Apple solo se tocchi il pulsante: in quel caso quelle app ricevono le tappe.
 
 ## Limiti dei dati
 
-Gli orari pubblicati sono quelli dell'impianto: l'erogazione del metano può avere orari più ridotti. Molti gestori non comunicano gli orari (sono mostrati come «orario non comunicato»). Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.
+Gli orari del Ministero e di OpenStreetMap sono spesso quelli dell’impianto: l’erogazione del metano può avere orari più ridotti. Dove Federmetano pubblica gli orari del self, sono usati quelli. Molti gestori non comunicano gli orari (sono mostrati come «orario non comunicato»). Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.

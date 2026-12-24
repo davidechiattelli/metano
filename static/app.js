@@ -503,7 +503,6 @@ let lastListKey = null;
 /* la lista entra in dissolvenza solo quando cambia davvero (titolo diverso); gli aggiornamenti successivi restano fermi */
 function animateList(key) {
   $("#cards").removeAttribute("aria-busy");
-  (window.__keys = window.__keys || []).push(key);
   const now = performance.now();
   if (key === lastListKey) {
     // ridisegno subito dopo un cambio: le schede nuove proseguono l'animazione da dove era arrivata
