@@ -175,4 +175,111 @@ test("dati vecchi troncati a 24:00 restano chiusi dopo mezzanotte", () => {
   assert.equal(app.stationStatus(s, at(2026, 12, 22, 2, 0, 30)).st, "closed");
 });
 
+test("Natale senza orario festivo", () => {
+  const s = station({ 5: [[420, 1200]], 6: [[420, 1200]], 7: [[420, 1200]] });
+  const r = app.stationStatus(s, at(2026, 12, 25, 5, 10, 0));
+  assert.equal(app.isHoliday(at(2026, 12, 25, 5, 10, 0)), true);
+  assert.equal(r.st, "unknown");
+  assert.equal(r.short, "Orario non comunicato");
+  assert.equal(r.detail, "Orario dei festivi non comunicato");
+});
+
+test("Natale con orario festivo aperto", () => {
+  const s = station({ 5: [[420, 1200]], 8: [[480, 780]] });
+  const r = app.stationStatus(s, at(2026, 12, 25, 5, 10, 0));
+  assert.equal(r.st, "open");
+  assert.equal(r.detail, "Chiude alle 13:00");
+});
+
+test("Santo Stefano senza orario festivo", () => {
+  // 26 dicembre 2026 e' sabato e festivo: non si usa l'orario del sabato
+  const s = station({ 6: [[420, 1200]], 7: [[420, 1200]] });
+  assert.equal(app.isHoliday(at(2026, 12, 26, 6, 10, 0)), true);
+  assert.equal(app.stationStatus(s, at(2026, 12, 26, 6, 10, 0)).st, "unknown");
+});
+
+test("Pasquetta senza orario festivo", () => {
+  // Pasqua 2026 e' il 5 aprile, Pasquetta il 6 aprile (lunedi)
+  const s = station({ 1: [[420, 1200]] });
+  assert.equal(app.isHoliday(at(2026, 4, 6, 1, 10, 0)), true);
+  const r = app.stationStatus(s, at(2026, 4, 6, 1, 10, 0));
+  assert.equal(r.st, "unknown");
+  assert.equal(r.detail, "Orario dei festivi non comunicato");
+});
+
+test("31 dicembre e 1 gennaio", () => {
+  const s = station({ 4: [[420, 1200]], 5: [[420, 1200]] });
+  // 31 dicembre 2026 e' giovedi, non festivo: resta l'orario del giorno
+  assert.equal(app.isHoliday(at(2026, 12, 31, 4, 10, 0)), false);
+  assert.equal(app.stationStatus(s, at(2026, 12, 31, 4, 10, 0)).st, "open");
+  // 1 gennaio 2027 e' venerdi festivo, senza orario dei festivi
+  assert.equal(app.isHoliday(at(2027, 1, 1, 5, 10, 0)), true);
+  assert.equal(app.stationStatus(s, at(2027, 1, 1, 5, 10, 0)).st, "unknown");
+});
+
+test("vigilia con orario oltre mezzanotte", () => {
+  // 24 dicembre 18:00-02:00: alle 01:00 di Natale vale ancora l'orario iniziato il 24
+  const s = station({ 4: [[1080, 1560]], 5: [[420, 1200]] });
+  assert.equal(app.stationStatus(s, at(2026, 12, 25, 5, 1, 0)).st, "open");
+  assert.equal(app.stationStatus(s, at(2026, 12, 25, 5, 1, 0)).detail, "Chiude alle 02:00");
+  const after = app.stationStatus(s, at(2026, 12, 25, 5, 3, 0));
+  assert.equal(after.st, "unknown");
+  assert.equal(after.detail, "Orario dei festivi non comunicato");
+});
+
+test("festivo senza orario: la notte non apre il giorno dopo", () => {
+  // 25 dicembre senza orario festivo, anche se il venerdi sarebbe 18:00-02:00
+  const s = station({ 5: [[1080, 1560]], 6: [[420, 1200]] });
+  assert.equal(app.stationStatus(s, at(2026, 12, 26, 6, 1, 0)).st, "unknown");
+});
+
+test("24 ore nei giorni normali senza orario festivo", () => {
+  const s = station({ 5: [[0, 1440]], 6: [[0, 1440]] });
+  assert.equal(app.stationStatus(s, at(2026, 12, 25, 5, 10, 0)).st, "unknown");
+});
+
+test("24/7 vale anche nei festivi", () => {
+  const s = station({ 1: [[0, 1440]], 2: [[0, 1440]], 3: [[0, 1440]], 4: [[0, 1440]], 5: [[0, 1440]], 6: [[0, 1440]], 7: [[0, 1440]], 8: [[0, 1440]] });
+  const r = app.stationStatus(s, at(2026, 12, 25, 5, 10, 0));
+  assert.equal(r.st, "open");
+  assert.equal(r.head, "Aperto 24 ore");
+});
+
+test("self-service senza orari del self resta da verificare", () => {
+  const s = station({ 5: [[420, 1200]] }, { selfCng: true });
+  const r = app.stationStatus(s, at(2026, 12, 25, 5, 10, 0));
+  assert.equal(r.st, "self");
+  assert.equal(r.short, "Self-service · orario da verificare");
+});
+
+test("nextOpening non promette un festivo senza orario", () => {
+  const s = station({ 4: [[420, 1200]], 5: [[420, 1200]], 6: [[420, 1200]], 7: [[480, 1200]] });
+  // giovedi 24 dicembre sera: venerdi e sabato sono festivi senza orario
+  const r = app.stationStatus(s, at(2026, 12, 24, 4, 21, 0));
+  assert.equal(r.st, "closed");
+  assert.equal(r.detail, "Prossima apertura nota domenica alle 08:00");
+  assert.equal(app.nextOpening(s.hours[0].week, at(2026, 12, 24, 4, 21, 0)), "Prossima apertura nota domenica alle 08:00");
+});
+
+test("nextOpening usa l'orario festivo quando c'e'", () => {
+  const s = station({ 4: [[420, 1200]], 5: [[420, 1200]], 8: [[540, 780]] });
+  const r = app.stationStatus(s, at(2026, 12, 24, 4, 21, 0));
+  assert.equal(r.st, "closed");
+  assert.equal(r.detail, "Riapre domani alle 09:00");
+});
+
+test("giorno feriale invariato", () => {
+  const s = station({ 1: [[420, 1200]], 2: [[420, 1200]] });
+  assert.equal(app.stationStatus(s, at(2026, 12, 21, 1, 10, 0)).st, "open");
+  // lunedi sera: il giorno dopo e' martedi, nessun festivo di mezzo
+  assert.equal(app.stationStatus(s, at(2026, 12, 21, 1, 21, 0)).detail, "Riapre domani alle 07:00");
+});
+
+test("festivo senza orario resta unknown, non open: Viaggio non lo tratta come aperto", () => {
+  const s = station({ 5: [[0, 1440]] });
+  const r = app.stationStatus(s, at(2026, 12, 25, 5, 10, 0));
+  assert.equal(r.st, "unknown");
+  assert.notEqual(r.st, "open");
+});
+
 console.log(passed + " test JS superati");

@@ -12,7 +12,7 @@ Mappa dei distributori di metano (CNG) in Italia aperti in questo momento, con o
   - **OpenStreetMap** (Overpass): orari dell’impianto e, quando ci sono, orari specifici del metano;
   - **Federmetano**, mappa dei distributori self-service ([pagina](https://www.federmetano.it/distributori-metano/distributori-metano-self-service/)): orari del metano self, spesso anche di notte. Se un impianto self non è nell’elenco del Ministero, viene aggiunto lo stesso.
 - Per dire se un distributore è aperto, l’app usa il primo orario disponibile in quest’ordine: Federmetano (self), orari del metano su OpenStreetMap, orari del Ministero, orari generici su OpenStreetMap.
-- `static/` è l’app web (HTML/CSS/JS, mappa MapLibre). Lo stato aperto/chiuso è calcolato nel browser in ora italiana, festivi compresi.
+- `static/` è l’app web (HTML/CSS/JS, mappa MapLibre). Lo stato aperto/chiuso è calcolato nel browser in ora italiana, festivi compresi. Se in un festivo manca l’orario dei festivi, il distributore risulta con orario non comunicato: non si usa l’orario del normale giorno della settimana.
 - Il workflow `.github/workflows/pubblica.yml` aggiorna i dati tre volte al giorno e pubblica su GitHub Pages.
 
 ## Viaggio (beta)
@@ -32,4 +32,4 @@ Come per qualsiasi sito, questi servizi vedono anche l’indirizzo IP del dispos
 
 ## Limiti dei dati
 
-Gli orari del Ministero e di OpenStreetMap sono spesso quelli dell’impianto: l’erogazione del metano può avere orari più ridotti. Dove Federmetano pubblica gli orari del self, sono usati quelli. Molti gestori non comunicano gli orari (sono mostrati come «orario non comunicato»). Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.
+Gli orari del Ministero e di OpenStreetMap sono spesso quelli dell’impianto: l’erogazione del metano può avere orari più ridotti. Dove Federmetano pubblica gli orari del self, sono usati quelli. Molti gestori non comunicano gli orari (sono mostrati come «orario non comunicato»). Nei festivi, se manca l’orario dei festivi, vale la stessa indicazione. Un prezzo del metano fermo da oltre 30 giorni viene segnalato come dato da verificare.
